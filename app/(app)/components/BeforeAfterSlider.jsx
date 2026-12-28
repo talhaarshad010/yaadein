@@ -10,6 +10,7 @@ export default function BeforeAfterSlider({ before, after, labelBefore = "Before
   const handleMove = (clientX) => {
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
+    if (!rect.width) return;
     const x = clientX - rect.left;
     let percentage = (x / rect.width) * 100;
     if (percentage < 0) percentage = 0;
@@ -17,25 +18,21 @@ export default function BeforeAfterSlider({ before, after, labelBefore = "Before
     setSliderPosition(percentage);
   };
 
-  const handleMouseMove = (e) => {
-    if (!isDragging) return;
-    handleMove(e.clientX);
-  };
-
-  const handleTouchMove = (e) => {
-    if (!isDragging) return;
-    if (e.touches.length > 0) {
-      handleMove(e.touches[0].clientX);
-    }
-  };
-
   useEffect(() => {
+    if (!isDragging) return;
+    const handleWindowMouseMove = (e) => handleMove(e.clientX);
+    const handleWindowTouchMove = (e) => {
+      if (e.touches.length > 0) handleMove(e.touches[0].clientX);
+    };
     const handleMouseUp = () => setIsDragging(false);
-    if (isDragging) {
-      window.addEventListener("mouseup", handleMouseUp);
-      window.addEventListener("touchend", handleMouseUp);
-    }
+
+    window.addEventListener("mousemove", handleWindowMouseMove);
+    window.addEventListener("touchmove", handleWindowTouchMove, { passive: true });
+    window.addEventListener("mouseup", handleMouseUp);
+    window.addEventListener("touchend", handleMouseUp);
     return () => {
+      window.removeEventListener("mousemove", handleWindowMouseMove);
+      window.removeEventListener("touchmove", handleWindowTouchMove);
       window.removeEventListener("mouseup", handleMouseUp);
       window.removeEventListener("touchend", handleMouseUp);
     };
@@ -44,10 +41,14 @@ export default function BeforeAfterSlider({ before, after, labelBefore = "Before
   return (
     <div
       ref={containerRef}
-      onMouseDown={() => setIsDragging(true)}
-      onTouchStart={() => setIsDragging(true)}
-      onMouseMove={handleMouseMove}
-      onTouchMove={handleTouchMove}
+      onMouseDown={(e) => {
+        setIsDragging(true);
+        handleMove(e.clientX);
+      }}
+      onTouchStart={(e) => {
+        setIsDragging(true);
+        if (e.touches.length > 0) handleMove(e.touches[0].clientX);
+      }}
       style={{
         position: "relative",
         width: "100%",
@@ -62,10 +63,11 @@ export default function BeforeAfterSlider({ before, after, labelBefore = "Before
         ...style
       }}
     >
-      {/* Before Image (Background) */}
+      {/* Before Image (Actual Uploaded Background Image) */}
       <img
         src={before}
         alt={labelBefore}
+        draggable={false}
         style={{
           width: "100%",
           height: "100%",
@@ -75,7 +77,7 @@ export default function BeforeAfterSlider({ before, after, labelBefore = "Before
         }}
       />
 
-      {/* After Image (Overlay clipped — grows from the left as the handle is dragged right) */}
+      {/* After Image (Actual Uploaded Overlay Image clipped — grows from the left as handle is dragged right) */}
       <div
         style={{
           position: "absolute",
@@ -93,6 +95,7 @@ export default function BeforeAfterSlider({ before, after, labelBefore = "Before
         <img
           src={after}
           alt={labelAfter}
+          draggable={false}
           style={{
             width: "100%",
             height: "100%",

@@ -1,8 +1,34 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
-import { ref, onValue, set, remove } from "firebase/database";
+import { ref, onValue, set, remove, get } from "firebase/database";
 import { db } from "../../../../../lib/firebase";
+
+const RESERVED_PAGE_SLUGS = new Set([
+  "admin",
+  "api",
+  "catalog",
+  "checkout",
+  "contact",
+  "customize",
+  "order-form",
+  "pages",
+  "privacy-policy",
+  "product",
+  "refund-policy",
+  "services",
+  "terms-and-conditions",
+  "track-order",
+]);
+
+const sanitizePageSlug = (raw) =>
+  String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^\/+/, "")
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
 
 import {
   COMPONENTS,
@@ -31,6 +57,14 @@ import BlockView from "../../../../../lib/pageBuilder/BlockView";
 import Inspector from "../../../../../lib/pageBuilder/Inspector";
 import { SECTION_PAGES, resolveLayoutBlocks, LAYOUT_PREVIEW_MESSAGE } from "../../../../../lib/pageBuilder/sectionLayout";
 import FrameLoader from "../../../components/FrameLoader";
+import {
+  DEFAULT_HEADER_LINKS,
+  DEFAULT_FOOTER_EXPLORE_LINKS,
+  DEFAULT_FOOTER_POLICY_LINKS,
+  DEFAULT_FOOTER_SOCIAL_LINKS,
+  resolveHeaderLinks,
+  toList,
+} from "@/lib/navigationDefaults";
 
 export const DEFAULT_PAGE_SETTINGS = {
   showHero: true,
@@ -200,6 +234,11 @@ export default function PageBuilder() {
   const [newPageSlug, setNewPageSlug] = useState("");
   const [newPagePreset, setNewPagePreset] = useState("hero-features");
   const [pageToDelete, setPageToDelete] = useState(null);
+  const [pageToEdit, setPageToEdit] = useState(null);
+  const [editPageTitle, setEditPageTitle] = useState("");
+  const [editPageSlug, setEditPageSlug] = useState("");
+  const [editPageError, setEditPageError] = useState("");
+  const [savingPageMeta, setSavingPageMeta] = useState(false);
   const [pagesSearch, setPagesSearch] = useState("");
   const [codedPageId, setCodedPageId] = useState(null); // non-null = editing a coded page
   const canvasFrameRef = useRef(null);
@@ -619,6 +658,113 @@ export default function PageBuilder() {
     }
   };
 
+  const openEditPageMetaModal = (page, e) => {
+    if (e) e.stopPropagation();
+    if (!page) return;
+    setPageToEdit(page);
+    setEditPageTitle(page.title || "");
+    setEditPageSlug(page.slug || "");
+    setEditPageError("");
+  };
+
+  const handleRenamePage = async (e) => {
+    e.preventDefault();
+    if (!pageToEdit || savingPageMeta) return;
+
+    const cleanTitle = editPageTitle.trim();
+    const cleanSlug = sanitizePageSlug(editPageSlug);
+    const oldSlug = pageToEdit.slug;
+    const oldTitle = pageToEdit.title || "";
+
+    if (!cleanTitle) {
+      setEditPageError("Page name is required.");
+      return;
+    }
+    if (!cleanSlug) {
+      setEditPageError("Please enter a valid URL slug (letters, numbers, hyphens).");
+      return;
+    }
+    if (RESERVED_PAGE_SLUGS.has(cleanSlug)) {
+      setEditPageError(`"/${cleanSlug}" is reserved by a built-in page. Choose another slug.`);
+      return;
+    }
+    if (cleanSlug !== oldSlug && pagesList.some((p) => p.slug === cleanSlug)) {
+      setEditPageError(`A page with slug "/${cleanSlug}" already exists.`);
+      return;
+    }
+
+    setEditPageError("");
+    setSavingPageMeta(true);
+    try {
+      // If editing the currently open page inside the builder, preserve unsaved blocks/settings too
+      const isActiveInEditor = viewMode === "editor" && !codedPageId && selectedSlug === oldSlug;
+      const updatedRecord = {
+        ...pageToEdit,
+        ...(isActiveInEditor ? { blocks: pageBlocks, settings: pageSettings } : {}),
+        title: cleanTitle,
+        slug: cleanSlug,
+        updatedAt: new Date().toISOString(),
+      };
+
+      await set(ref(db, `cms_pages/${cleanSlug}`), updatedRecord);
+      if (cleanSlug !== oldSlug) {
+        await remove(ref(db, `cms_pages/${oldSlug}`));
+      }
+
+      // Sync any attached Navbar (including nested tabs) & Footer links pointing to the old slug
+      try {
+        const navSnap = await get(ref(db, "site_content/navigation"));
+        const navVal = navSnap.val();
+        if (navVal && typeof navVal === "object") {
+          const oldPath = `/${oldSlug}`;
+          const newPath = `/${cleanSlug}`;
+          let touched = false;
+
+          const updateLinkItem = (item) => {
+            if (!item || typeof item !== "object") return item;
+            let next = { ...item };
+            if (next.url === oldPath) {
+              next.url = newPath;
+              if (oldTitle && next.label === oldTitle) next.label = cleanTitle;
+              touched = true;
+            }
+            if (next.children) {
+              const kids = toList(next.children).map(updateLinkItem);
+              next.children = kids;
+            }
+            return next;
+          };
+
+          const nextNav = { ...navVal };
+          if (navVal.headerLinks) nextNav.headerLinks = toList(navVal.headerLinks).map(updateLinkItem);
+          if (navVal.exploreLinks) nextNav.exploreLinks = toList(navVal.exploreLinks).map(updateLinkItem);
+          if (navVal.policyLinks) nextNav.policyLinks = toList(navVal.policyLinks).map(updateLinkItem);
+          if (navVal.socialLinks) nextNav.socialLinks = toList(navVal.socialLinks).map(updateLinkItem);
+
+          if (touched) {
+            await set(ref(db, "site_content/navigation"), nextNav);
+          }
+        }
+      } catch (navErr) {
+        console.warn("Could not sync navigation links after rename:", navErr);
+      }
+
+      if (selectedSlug === oldSlug) {
+        hydratedSlugRef.current = cleanSlug;
+        setSelectedSlug(cleanSlug);
+        setPageTitle(cleanTitle);
+      }
+
+      setPageToEdit(null);
+      flash(cleanSlug !== oldSlug ? `Updated to "${cleanTitle}" (/${cleanSlug})` : `Renamed page to "${cleanTitle}"`);
+    } catch (err) {
+      console.error(err);
+      setEditPageError("Failed to update page. Please try again.");
+    } finally {
+      setSavingPageMeta(false);
+    }
+  };
+
   // ------------------------------------------------------------------ canvas
   const canvasCss = useMemo(() => buildPageCss(pageBlocks, { device, scope: ".pb-canvas" }), [pageBlocks, device]);
   const previewCss = useMemo(() => buildPageCss(pageBlocks, { device, scope: ".pb-preview-frame" }), [pageBlocks, device]);
@@ -783,6 +929,7 @@ export default function PageBuilder() {
               <div style={{ display: "flex", gap: 8 }}>
                 <button onClick={() => openEditor(page.slug)} style={{ ...primaryBtn, flex: 1, padding: "8px 12px", fontSize: 12 }}>Edit in Builder</button>
                 <a href={`/${page.slug}`} target="_blank" rel="noreferrer" style={{ ...ghostBtn, textDecoration: "none", fontSize: 12 }}>View</a>
+                <button onClick={(e) => openEditPageMetaModal(page, e)} title="Edit Name & Slug" style={{ ...ghostBtn, fontSize: 12 }}>✎</button>
                 <button onClick={(e) => duplicatePage(page, e)} title="Duplicate" style={{ ...ghostBtn, fontSize: 12 }}>⧉</button>
                 <button onClick={(e) => { e.stopPropagation(); setPageToDelete(page); }} title="Delete" style={{ ...ghostBtn, color: "#FF6B8B", borderColor: "rgba(255,62,108,.4)", fontSize: 12 }}>✕</button>
               </div>
@@ -823,6 +970,62 @@ export default function PageBuilder() {
         </div>
 
         {showCreateModal && <CreateModal />}
+        {pageToEdit && (
+          <div style={modalOverlay} onClick={() => !savingPageMeta && setPageToEdit(null)}>
+            <div style={{ ...modalCard, maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+              <h3 style={{ marginTop: 0, marginBottom: 6 }}>Edit Page Name &amp; Slug</h3>
+              <p style={{ color: "#9A8A79", fontSize: 12, marginTop: 0, marginBottom: 16, lineHeight: 1.5 }}>
+                Updating the slug moves the live route and automatically updates any attached Navbar or Footer links.
+              </p>
+              <form onSubmit={handleRenamePage} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div>
+                  <label style={labelStyle}>Page Name *</label>
+                  <input
+                    required
+                    autoFocus
+                    value={editPageTitle}
+                    onChange={(e) => { setEditPageTitle(e.target.value); setEditPageError(""); }}
+                    placeholder="e.g. About Yaadein"
+                    style={fieldStyle}
+                  />
+                </div>
+                <div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                    <label style={{ ...labelStyle, marginBottom: 0 }}>URL Slug *</label>
+                    <button
+                      type="button"
+                      onClick={() => { setEditPageSlug(sanitizePageSlug(editPageTitle)); setEditPageError(""); }}
+                      style={{ background: "none", border: "none", color: "#B58B5C", fontSize: 10.5, fontWeight: 700, cursor: "pointer", padding: 0 }}
+                    >
+                      ↻ Generate from name
+                    </button>
+                  </div>
+                  <input
+                    required
+                    value={editPageSlug}
+                    onChange={(e) => { setEditPageSlug(e.target.value); setEditPageError(""); }}
+                    placeholder="e.g. about-yaadein"
+                    style={{ ...fieldStyle, fontFamily: "monospace" }}
+                  />
+                  <div style={{ fontSize: 11, color: "#9A8A79", marginTop: 5 }}>
+                    Live URL: <code style={{ color: "#dfc38a" }}>/{sanitizePageSlug(editPageSlug) || "…"}</code>
+                  </div>
+                </div>
+                {editPageError && (
+                  <div style={{ background: "rgba(255,62,108,0.12)", border: "1px solid rgba(255,62,108,0.35)", color: "#ff7b95", fontSize: 12, padding: "8px 10px", borderRadius: 6 }}>
+                    {editPageError}
+                  </div>
+                )}
+                <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 4 }}>
+                  <button type="button" disabled={savingPageMeta} onClick={() => setPageToEdit(null)} style={ghostBtn}>Cancel</button>
+                  <button type="submit" disabled={savingPageMeta} style={primaryBtn}>
+                    {savingPageMeta ? "Saving…" : "Save Changes"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
         {pageToDelete && (
           <div style={modalOverlay}>
             <div style={modalCard}>
@@ -918,6 +1121,19 @@ export default function PageBuilder() {
               </select>
             )}
             <code className="pb-page-slug">{codedPageId ? codedPageDef?.route : `/${selectedSlug}`}</code>
+            {!codedPageId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const current = pagesList.find((p) => p.slug === selectedSlug) || { title: pageTitle, slug: selectedSlug, blocks: pageBlocks, settings: pageSettings };
+                  openEditPageMetaModal(current);
+                }}
+                title="Edit page name & slug"
+                style={{ background: "rgba(181,139,92,0.14)", border: "1px solid rgba(181,139,92,0.3)", color: "#dfc38a", borderRadius: 5, padding: "2px 7px", fontSize: 11, cursor: "pointer", marginLeft: 4 }}
+              >
+                ✎
+              </button>
+            )}
           </div>
         </div>
 
@@ -1174,16 +1390,18 @@ export default function PageBuilder() {
                 <style dangerouslySetInnerHTML={{ __html: canvasCss }} />
 
                 {!codedPageId && pageSettings.showHero !== false && (
-                  <div style={{ padding: device === "mobile" ? "40px 18px 30px" : "60px 24px 44px", textAlign: pageSettings.headingAlign || "center", background: "linear-gradient(to bottom, #14110E 0%, rgba(8,6,5,0) 100%)", display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
+                  <div style={{ padding: device === "mobile" ? "44px 18px 40px" : "60px 24px 44px", textAlign: pageSettings.headingAlign || "center", background: "linear-gradient(to bottom, #14110E 0%, rgba(8,6,5,0) 100%)", display: "flex", flexDirection: "column", alignItems: "center", gap: device === "mobile" ? 16 : 14 }}>
                     {pageSettings.showLamp !== false && (
                       <BlockView block={{ id: "__hero_lamp__", type: "studio-lamp", lampWidth: device === "mobile" ? 220 : 380, rodHeight: 50, beamWidth: 500, beamHeight: 340, glowIntensity: 0.38, followsPageLight: true }} device={device} ctx={{ lightOn: previewLightOn }} />
                     )}
-                    <h1 style={{ margin: 0, fontFamily: pageSettings.headingFontFamily, fontSize: Math.round((parseInt(pageSettings.headingFontSize || 52, 10) || 52) * (device === "mobile" ? 0.6 : 0.86)), color: pageSettings.headingColor, lineHeight: 1.15 }}>
+                    <h1 style={{ margin: device === "mobile" ? "24px 0 0" : "10px 0 0", fontFamily: pageSettings.headingFontFamily, fontSize: Math.round((parseInt(pageSettings.headingFontSize || 52, 10) || 52) * (device === "mobile" ? 0.6 : 0.86)), color: pageSettings.headingColor, lineHeight: 1.15 }}>
                       {pageSettings.heading || pageTitle}
                     </h1>
                     {pageSettings.subtitle && <p style={{ margin: 0, fontSize: 14, color: "#C5B6A5", maxWidth: 560, lineHeight: 1.6 }}>{pageSettings.subtitle}</p>}
                     {pageSettings.showLightSwitch !== false && (
-                      <BlockView block={{ id: "__hero_switch__", type: "light-switch", label: "Studio Light" }} device={device} ctx={{ lightOn: previewLightOn, setLightOn: setPreviewLightOn }} />
+                      <div style={{ marginTop: device === "mobile" ? 14 : 6, marginBottom: device === "mobile" ? 8 : 0 }}>
+                        <BlockView block={{ id: "__hero_switch__", type: "light-switch", label: "Studio Light" }} device={device} ctx={{ lightOn: previewLightOn, setLightOn: setPreviewLightOn }} />
+                      </div>
                     )}
                   </div>
                 )}
@@ -1248,7 +1466,21 @@ export default function PageBuilder() {
                   }
                 />
               ) : (
-                <PageSettingsPanel settings={pageSettings} setSettings={setPageSettings} pageTitle={pageTitle} setPageTitle={setPageTitle} />
+                <PageSettingsPanel
+                  settings={pageSettings}
+                  setSettings={setPageSettings}
+                  pageTitle={pageTitle}
+                  setPageTitle={setPageTitle}
+                  pageSlug={codedPageId ? "" : selectedSlug}
+                  onEditMeta={() => {
+                    const current = pagesList.find((p) => p.slug === selectedSlug) || { title: pageTitle, slug: selectedSlug, blocks: pageBlocks, settings: pageSettings };
+                    openEditPageMetaModal(current);
+                  }}
+                  onFlash={(msg) => {
+                    setMessage(msg);
+                    setTimeout(() => setMessage(""), 3200);
+                  }}
+                />
               )}
             </div>
           </aside>
@@ -1263,6 +1495,62 @@ export default function PageBuilder() {
       </div>
 
       {/* ==================================================== FULL-PAGE PREVIEW */}
+      {pageToEdit && (
+        <div style={{ ...modalOverlay, zIndex: 2500 }} onClick={() => !savingPageMeta && setPageToEdit(null)}>
+          <div style={{ ...modalCard, maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0, marginBottom: 6 }}>Edit Page Name &amp; Slug</h3>
+            <p style={{ color: "#9A8A79", fontSize: 12, marginTop: 0, marginBottom: 16, lineHeight: 1.5 }}>
+              Updating the slug moves the live route and automatically updates any attached Navbar or Footer links.
+            </p>
+            <form onSubmit={handleRenamePage} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div>
+                <label style={labelStyle}>Page Name *</label>
+                <input
+                  required
+                  autoFocus
+                  value={editPageTitle}
+                  onChange={(e) => { setEditPageTitle(e.target.value); setEditPageError(""); }}
+                  placeholder="e.g. About Yaadein"
+                  style={fieldStyle}
+                />
+              </div>
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                  <label style={{ ...labelStyle, marginBottom: 0 }}>URL Slug *</label>
+                  <button
+                    type="button"
+                    onClick={() => { setEditPageSlug(sanitizePageSlug(editPageTitle)); setEditPageError(""); }}
+                    style={{ background: "none", border: "none", color: "#B58B5C", fontSize: 10.5, fontWeight: 700, cursor: "pointer", padding: 0 }}
+                  >
+                    ↻ Generate from name
+                  </button>
+                </div>
+                <input
+                  required
+                  value={editPageSlug}
+                  onChange={(e) => { setEditPageSlug(e.target.value); setEditPageError(""); }}
+                  placeholder="e.g. about-yaadein"
+                  style={{ ...fieldStyle, fontFamily: "monospace" }}
+                />
+                <div style={{ fontSize: 11, color: "#9A8A79", marginTop: 5 }}>
+                  Live URL: <code style={{ color: "#dfc38a" }}>/{sanitizePageSlug(editPageSlug) || "…"}</code>
+                </div>
+              </div>
+              {editPageError && (
+                <div style={{ background: "rgba(255,62,108,0.12)", border: "1px solid rgba(255,62,108,0.35)", color: "#ff7b95", fontSize: 12, padding: "8px 10px", borderRadius: 6 }}>
+                  {editPageError}
+                </div>
+              )}
+              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 4 }}>
+                <button type="button" disabled={savingPageMeta} onClick={() => setPageToEdit(null)} style={ghostBtn}>Cancel</button>
+                <button type="submit" disabled={savingPageMeta} style={primaryBtn}>
+                  {savingPageMeta ? "Saving…" : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
       {inPreview && (
         <div className="pb-preview-overlay">
           <div className="pb-preview-bar">
@@ -1304,16 +1592,18 @@ export default function PageBuilder() {
             >
               <style dangerouslySetInnerHTML={{ __html: previewCss }} />
               {pageSettings.showHero !== false && (
-                <div style={{ padding: device === "mobile" ? "56px 20px 40px" : "90px 30px 60px", textAlign: pageSettings.headingAlign || "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 18 }}>
+                <div style={{ padding: device === "mobile" ? "56px 20px 48px" : "90px 30px 60px", textAlign: pageSettings.headingAlign || "center", display: "flex", flexDirection: "column", alignItems: "center", gap: device === "mobile" ? 18 : 18 }}>
                   {pageSettings.showLamp !== false && (
                     <BlockView block={{ id: "__pv_lamp__", type: "studio-lamp", lampWidth: device === "mobile" ? 260 : 440, rodHeight: 60, beamWidth: 650, beamHeight: 460, glowIntensity: 0.38, followsPageLight: true }} device={device} ctx={{ lightOn: previewLightOn }} />
                   )}
-                  <h1 style={{ margin: 0, fontFamily: pageSettings.headingFontFamily, fontSize: device === "mobile" ? Math.round((parseInt(pageSettings.headingFontSize || 52, 10) || 52) * 0.62) : parseInt(pageSettings.headingFontSize || 52, 10), color: pageSettings.headingColor, lineHeight: 1.15 }}>
+                  <h1 style={{ margin: device === "mobile" ? "24px 0 0" : "10px 0 0", fontFamily: pageSettings.headingFontFamily, fontSize: device === "mobile" ? Math.round((parseInt(pageSettings.headingFontSize || 52, 10) || 52) * 0.62) : parseInt(pageSettings.headingFontSize || 52, 10), color: pageSettings.headingColor, lineHeight: 1.15 }}>
                     {pageSettings.heading || pageTitle}
                   </h1>
                   {pageSettings.subtitle && <p style={{ margin: 0, fontSize: 16, color: "#C5B6A5", maxWidth: 620, lineHeight: 1.7 }}>{pageSettings.subtitle}</p>}
                   {pageSettings.showLightSwitch !== false && (
-                    <BlockView block={{ id: "__pv_switch__", type: "light-switch", label: "Studio Light" }} device={device} ctx={{ lightOn: previewLightOn, setLightOn: setPreviewLightOn }} />
+                    <div style={{ marginTop: device === "mobile" ? 14 : 6, marginBottom: device === "mobile" ? 8 : 0 }}>
+                      <BlockView block={{ id: "__pv_switch__", type: "light-switch", label: "Studio Light" }} device={device} ctx={{ lightOn: previewLightOn, setLightOn: setPreviewLightOn }} />
+                    </div>
                   )}
                 </div>
               )}
@@ -1389,13 +1679,226 @@ function LayerTree({ blocks, selectedId, onSelect, collapsed, toggleCollapse, de
 // Page settings panel
 // ---------------------------------------------------------------------------
 
-function PageSettingsPanel({ settings, setSettings, pageTitle, setPageTitle }) {
+function PageSettingsPanel({ settings, setSettings, pageTitle, setPageTitle, pageSlug, onEditMeta, onFlash }) {
   const upd = (k, v) => setSettings((prev) => ({ ...prev, [k]: v }));
+  const [navDoc, setNavDoc] = useState(null);
+  const [navParentId, setNavParentId] = useState("__top__");
+  const [navBusy, setNavBusy] = useState(false);
+
+  useEffect(() => {
+    if (!pageSlug) return;
+    const unsub = onValue(ref(db, "site_content/navigation"), (snap) => {
+      setNavDoc(snap.val() || {});
+    });
+    return () => unsub();
+  }, [pageSlug]);
+
+  const pagePath = pageSlug ? `/${String(pageSlug).replace(/^\//, "")}` : "";
+  const headerLinks = resolveHeaderLinks(navDoc || {});
+  const exploreLinks = navDoc?.linksCustomized
+    ? toList(navDoc.exploreLinks)
+    : (toList(navDoc?.exploreLinks).length > 0 ? toList(navDoc.exploreLinks) : DEFAULT_FOOTER_EXPLORE_LINKS);
+  const policyLinks = navDoc?.linksCustomized
+    ? toList(navDoc.policyLinks)
+    : (toList(navDoc?.policyLinks).length > 0 ? toList(navDoc.policyLinks) : DEFAULT_FOOTER_POLICY_LINKS);
+  const socialLinks = navDoc?.linksCustomized
+    ? toList(navDoc.socialLinks)
+    : (toList(navDoc?.socialLinks).length > 0 ? toList(navDoc.socialLinks) : DEFAULT_FOOTER_SOCIAL_LINKS);
+
+  const inHeaderNav = (() => {
+    if (!pagePath) return false;
+    const matchTree = (list) =>
+      (list || []).some((item) => item?.url === pagePath || matchTree(item?.children));
+    return matchTree(headerLinks);
+  })();
+  const inFooterExplore = !!pagePath && exploreLinks.some((l) => l?.url === pagePath);
+  const inFooterPolicy = !!pagePath && policyLinks.some((l) => l?.url === pagePath);
+
+  const saveNavUpdate = async (patch, flashText) => {
+    if (!pagePath) return;
+    setNavBusy(true);
+    try {
+      const nextPayload = {
+        ...(navDoc || {}),
+        headerLinks,
+        exploreLinks,
+        policyLinks,
+        socialLinks,
+        ...patch,
+      };
+      await set(ref(db, "site_content/navigation"), nextPayload);
+      if (onFlash) onFlash(flashText);
+    } catch (err) {
+      console.error("Failed to update navigation:", err);
+      if (onFlash) onFlash("Failed to update Navigation / Footer.");
+    } finally {
+      setNavBusy(false);
+    }
+  };
+
+  const toggleInNavbar = () => {
+    if (!pagePath) return;
+    const stripFromTree = (list) =>
+      (list || [])
+        .filter((item) => item?.url !== pagePath)
+        .map((item) => ({ ...item, children: stripFromTree(item.children || []) }));
+
+    if (inHeaderNav) {
+      saveNavUpdate(
+        { headerLinks: stripFromTree(headerLinks), headerLinksCustomized: true },
+        `Removed "${pageTitle}" from Navigation Bar`
+      );
+      return;
+    }
+
+    const newItem = {
+      id: `nav_pb_${Date.now().toString(36)}`,
+      label: pageTitle || pageSlug,
+      url: pagePath,
+      openInNewTab: false,
+      children: [],
+    };
+    const nextHeader =
+      navParentId === "__top__"
+        ? [...headerLinks, newItem]
+        : headerLinks.map((item) =>
+            item.id === navParentId
+              ? { ...item, children: [...(item.children || []), newItem] }
+              : item
+          );
+    saveNavUpdate(
+      { headerLinks: nextHeader, headerLinksCustomized: true },
+      `Attached "${pageTitle}" to Navigation Bar`
+    );
+  };
+
+  const toggleInFooter = (colKey) => {
+    if (!pagePath) return;
+    const currentList = colKey === "exploreLinks" ? exploreLinks : policyLinks;
+    const exists = currentList.some((l) => l?.url === pagePath);
+    const nextList = exists
+      ? currentList.filter((l) => l?.url !== pagePath)
+      : [
+          ...currentList,
+          { id: `fl_pb_${Date.now().toString(36)}`, label: pageTitle || pageSlug, url: pagePath, openInNewTab: false },
+        ];
+    saveNavUpdate(
+      { [colKey]: nextList, linksCustomized: true },
+      exists
+        ? `Removed "${pageTitle}" from Footer`
+        : `Attached "${pageTitle}" to Footer (${colKey === "exploreLinks" ? "Explore" : "Policies"})`
+    );
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <p style={{ fontSize: 11, color: "#9A8A79", margin: 0, lineHeight: 1.5 }}>
         Applies to the whole page. Click any block on the canvas to edit that block instead.
       </p>
+
+      {pageSlug && (
+        <div style={panelBox}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <div style={panelTitle}>🧭 Attach to Navigation &amp; Footer</div>
+            {onEditMeta && (
+              <button
+                type="button"
+                onClick={onEditMeta}
+                style={{ background: "rgba(181,139,92,0.14)", border: "1px solid rgba(181,139,92,0.35)", color: "#dfc38a", borderRadius: 5, padding: "3px 8px", fontSize: 10, fontWeight: 700, cursor: "pointer" }}
+              >
+                ✎ Edit Name / Slug
+              </button>
+            )}
+          </div>
+          <p style={{ fontSize: 10.5, color: "#9A8A79", margin: "0 0 6px", lineHeight: 1.45 }}>
+            Route: <code style={{ color: "#dfc38a" }}>{pagePath}</code>
+          </p>
+
+          {!inHeaderNav && (
+            <>
+              <label style={labelStyle}>Navbar Position</label>
+              <select
+                value={navParentId}
+                onChange={(e) => setNavParentId(e.target.value)}
+                style={fieldStyle}
+              >
+                <option value="__top__">Top-Level Nav Tab</option>
+                {headerLinks.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    Nested under “{item.label}”
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+
+          <button
+            type="button"
+            disabled={navBusy}
+            onClick={toggleInNavbar}
+            style={{
+              width: "100%",
+              padding: "8px 10px",
+              borderRadius: 6,
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: navBusy ? "wait" : "pointer",
+              border: inHeaderNav ? "1px solid rgba(255,90,90,0.45)" : "1px solid rgba(201,168,76,0.5)",
+              background: inHeaderNav ? "rgba(255,90,90,0.12)" : "rgba(201,168,76,0.16)",
+              color: inHeaderNav ? "#ff7b7b" : "#dfc38a",
+              marginTop: 4,
+            }}
+          >
+            {inHeaderNav ? "✕ Remove from Top Navigation" : "+ Attach to Top Navigation"}
+          </button>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 4 }}>
+            <button
+              type="button"
+              disabled={navBusy}
+              onClick={() => toggleInFooter("exploreLinks")}
+              style={{
+                padding: "7px 8px",
+                borderRadius: 6,
+                fontSize: 10.5,
+                fontWeight: 700,
+                cursor: navBusy ? "wait" : "pointer",
+                border: inFooterExplore ? "1px solid rgba(34,197,94,0.45)" : "1px solid rgba(181,139,92,0.3)",
+                background: inFooterExplore ? "rgba(34,197,94,0.12)" : "rgba(255,255,255,0.03)",
+                color: inFooterExplore ? "#4ADE80" : "#C5B6A5",
+              }}
+            >
+              {inFooterExplore ? "✓ In Footer Explore" : "+ Footer Explore"}
+            </button>
+            <button
+              type="button"
+              disabled={navBusy}
+              onClick={() => toggleInFooter("policyLinks")}
+              style={{
+                padding: "7px 8px",
+                borderRadius: 6,
+                fontSize: 10.5,
+                fontWeight: 700,
+                cursor: navBusy ? "wait" : "pointer",
+                border: inFooterPolicy ? "1px solid rgba(34,197,94,0.45)" : "1px solid rgba(181,139,92,0.3)",
+                background: inFooterPolicy ? "rgba(34,197,94,0.12)" : "rgba(255,255,255,0.03)",
+                color: inFooterPolicy ? "#4ADE80" : "#C5B6A5",
+              }}
+            >
+              {inFooterPolicy ? "✓ In Footer Policies" : "+ Footer Policies"}
+            </button>
+          </div>
+
+          <a
+            href="/admin/dashboard/site-content?tab=footer"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ fontSize: 10.5, color: "#B58B5C", textDecoration: "none", marginTop: 4, display: "inline-block" }}
+          >
+            Open Full Navbar &amp; Footer Manager ↗
+          </a>
+        </div>
+      )}
 
       <div style={panelBox}>
         <div style={panelTitle}>✍️ Page Heading</div>

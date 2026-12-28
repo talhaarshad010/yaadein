@@ -489,13 +489,19 @@ export default function CustomRootPage({ params }) {
         }
 
         @media (max-width: 768px) {
-          .hero-banner { padding: 80px 20px 40px !important; }
-          .hero-title { font-size: 34px !important; }
+          .hero-banner { padding: 80px 20px 48px !important; }
+          .hero-title { font-size: 34px !important; margin-top: 8px !important; }
           .catalog-lamp {
             transform: scale(0.6) !important;
             transform-origin: top center !important;
             margin-top: -10px !important;
-            margin-bottom: -70px !important;
+            margin-bottom: -18px !important;
+          }
+          .light-control-panel {
+            margin-top: 20px !important;
+            margin-bottom: 8px !important;
+            padding: 10px 22px !important;
+            gap: 16px !important;
           }
         }
       ` }} />

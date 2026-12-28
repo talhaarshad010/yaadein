@@ -8,10 +8,21 @@ import FrameLoader from "../../../components/FrameLoader";
 export default function OrdersPage() {
   const [orders, setOrders] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [highlightedOrderId, setHighlightedOrderId] = useState("");
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [filterStatus, setFilterStatus] = useState("All");
   const [filterPayment, setFilterPayment] = useState("All");
   const [sortOrder, setSortOrder] = useState("newest");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const orderIdParam = params.get("orderId");
+    if (orderIdParam) {
+      setSearchQuery(orderIdParam);
+      setHighlightedOrderId(orderIdParam.toLowerCase().trim());
+    }
+  }, []);
 
   useEffect(() => {
     const ordersRef = ref(db, "orders");
@@ -50,10 +61,11 @@ export default function OrdersPage() {
     if (filterPayment !== "All" && o.paymentMethod !== filterPayment) return false;
     if (query) {
       const matchId = (o.orderId || "").toLowerCase().includes(query);
+      const matchDocId = (o.docId || "").toLowerCase().includes(query);
       const matchName = (o.customer?.name || "").toLowerCase().includes(query);
       const matchPhone = (o.customer?.phone || "").toLowerCase().includes(query);
       const matchEmail = (o.customer?.email || "").toLowerCase().includes(query);
-      if (!matchId && !matchName && !matchPhone && !matchEmail) return false;
+      if (!matchId && !matchDocId && !matchName && !matchPhone && !matchEmail) return false;
     }
     return true;
   });
@@ -135,7 +147,19 @@ export default function OrdersPage() {
           </div>
         </div>
         {(searchQuery || filterStatus !== "All" || filterPayment !== "All") && (
-          <button className="filter-clear-btn" onClick={() => { setSearchQuery(""); setFilterStatus("All"); setFilterPayment("All"); setSortOrder("newest"); }}>
+          <button
+            className="filter-clear-btn"
+            onClick={() => {
+              setSearchQuery("");
+              setHighlightedOrderId("");
+              setFilterStatus("All");
+              setFilterPayment("All");
+              setSortOrder("newest");
+              if (typeof window !== "undefined" && window.location.search) {
+                window.history.replaceState(null, "", "/admin/dashboard/orders");
+              }
+            }}
+          >
             ✕ Clear Filters
           </button>
         )}
@@ -154,8 +178,20 @@ export default function OrdersPage() {
           <div style={{ fontSize: "12px", color: "var(--text2)", marginBottom: "14px" }}>
             Showing <strong style={{ color: "var(--accent)" }}>{filtered.length}</strong> of {orders.length} order{orders.length !== 1 ? "s" : ""}
           </div>
-          {filtered.map(o => (
-            <div key={o.docId} className="order-card">
+          {filtered.map(o => {
+            const isHighlighted = highlightedOrderId && (
+              (o.orderId || "").toLowerCase() === highlightedOrderId ||
+              (o.docId || "").toLowerCase() === highlightedOrderId
+            );
+            return (
+            <div
+              key={o.docId}
+              className="order-card"
+              style={isHighlighted ? {
+                borderColor: "var(--accent)",
+                boxShadow: "0 0 0 1px rgba(201, 168, 76, 0.35), 0 10px 28px rgba(0, 0, 0, 0.35)"
+              } : undefined}
+            >
               <div className="order-header">
                 <div className="order-header-id">
                   <strong style={{ color: "var(--accent)", fontSize: "16px" }}>{o.orderId}</strong>
@@ -234,6 +270,15 @@ export default function OrdersPage() {
                   <p style={{ fontSize: "13px", marginTop: "8px", color: "var(--text2)" }}>
                     {o.customer?.address}<br />{o.customer?.city}, {o.customer?.state} {o.customer?.zip}
                   </p>
+
+                  {(o.notes || o.customer?.notes) && (
+                    <div style={{ marginTop: "12px", padding: "10px 12px", background: "rgba(201, 168, 76, 0.08)", border: "1px solid rgba(201, 168, 76, 0.28)", borderRadius: "6px" }}>
+                      <h4 style={{ fontSize: "11px", color: "var(--accent)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "4px" }}>Additional Notes</h4>
+                      <p style={{ fontSize: "13px", color: "#fff", lineHeight: "1.5", whiteSpace: "pre-wrap", margin: 0 }}>
+                        {o.notes || o.customer?.notes}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Payment Info */}
                   <div style={{ marginTop: "16px", paddingTop: "12px", borderTop: "1px dashed var(--border)" }}>
@@ -322,7 +367,8 @@ export default function OrdersPage() {
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </>

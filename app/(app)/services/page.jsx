@@ -252,25 +252,38 @@ export default function ServicesPage() {
               return (
                 <div key={srv.id || idx} className="service-card">
                   <div className="service-visual">
-                    {cleanSlug === "photo-restoration" ? (
-                      <BeforeAfterSlider
-                        before="/images/restoration/couple_before.png"
-                        after="/images/restoration/couple_after.png"
-                        style={{ width: "100%", height: "100%", aspectRatio: "auto", border: "none", borderRadius: "0", boxShadow: "none" }}
-                      />
-                    ) : cleanSlug === "photo-editing" ? (
-                      <BeforeAfterSlider
-                        before="/images/restoration/child_before.png"
-                        after="/images/restoration/child_after.png"
-                        style={{ width: "100%", height: "100%", aspectRatio: "auto", border: "none", borderRadius: "0", boxShadow: "none" }}
-                      />
-                    ) : (
-                      <img
-                        src={imgUrl}
-                        alt={srv.title}
-                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                      />
-                    )}
+                    {(() => {
+                      const rawPairs = srv.beforeAfterPairs
+                        ? (Array.isArray(srv.beforeAfterPairs) ? srv.beforeAfterPairs : Object.values(srv.beforeAfterPairs))
+                        : [];
+                      const validPairs = rawPairs
+                        .filter((p) => p && (p.beforeUrl || p.before) && (p.afterUrl || p.after))
+                        .map((p) => ({ beforeUrl: p.beforeUrl || p.before, afterUrl: p.afterUrl || p.after }));
+
+                      const firstPair = validPairs[0] || (!srv.beforeAfterCustomized && cleanSlug === "photo-restoration"
+                        ? { beforeUrl: "/images/restoration/couple_before.png", afterUrl: "/images/restoration/couple_after.png" }
+                        : !srv.beforeAfterCustomized && cleanSlug === "photo-editing"
+                          ? { beforeUrl: "/images/restoration/child_before.png", afterUrl: "/images/restoration/child_after.png" }
+                          : null);
+
+                      if (firstPair) {
+                        return (
+                          <BeforeAfterSlider
+                            before={firstPair.beforeUrl}
+                            after={firstPair.afterUrl}
+                            style={{ width: "100%", height: "100%", aspectRatio: "auto", border: "none", borderRadius: "0", boxShadow: "none" }}
+                          />
+                        );
+                      }
+
+                      return (
+                        <img
+                          src={imgUrl}
+                          alt={srv.title}
+                          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                        />
+                      );
+                    })()}
                   </div>
                   <div className="service-info">
                     <h2 className="service-name">{srv.title}</h2>

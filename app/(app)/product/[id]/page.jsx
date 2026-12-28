@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
 import FrameLoader from "../../components/FrameLoader";
+import { normalizeFrameSizes, normalizeBottomCarousel } from "@/lib/catalogCategories";
 
 // Persistent Cart LocalStorage Helpers
 const getCart = () => {
@@ -96,6 +97,51 @@ const matchFrame = (f, targetId) => {
   return fid === tId || fdocid === tId;
 };
 
+const DEFAULT_WALL_SLIDES = [
+  {
+    id: 1,
+    title: "Rustic Living",
+    description: "Our premium textured oak frame transforms simple spaces into organic sanctuaries of memory.",
+    imageUrl: "/images/wall_frame_1.png"
+  },
+  {
+    id: 2,
+    title: "Artist's Atelier",
+    description: "Vintage studio paneled walls decorated with museum-grade walnut and gilt frames.",
+    imageUrl: "/images/wall_frame_2.png"
+  },
+  {
+    id: 3,
+    title: "Exhibition Hall",
+    description: "Sleek gallery black borders casting elegant shadows under minimalist spotlight beams.",
+    imageUrl: "/images/wall_frame_3.png"
+  },
+  {
+    id: 4,
+    title: "Bohemian Console",
+    description: "Intricately carved wood consoles supporting timeless gold leaf detailing.",
+    imageUrl: "/images/wall_frame_4.png"
+  },
+  {
+    id: 5,
+    title: "Collector's Library",
+    description: "Deep mahogany casework paired with classical portraiture borders.",
+    imageUrl: "/images/wall_frame_5.png"
+  },
+  {
+    id: 6,
+    title: "Serene Plaster",
+    description: "Panoramic horizon perspectives nested above serene master bedroom suites.",
+    imageUrl: "/images/wall_frame_6.png"
+  },
+  {
+    id: 7,
+    title: "Wall Gallery",
+    description: "Bright gallery walls with a dynamic collection of custom sized frames.",
+    imageUrl: "/images/wall_frame_7.png"
+  }
+];
+
 const ProductPageLoader = () => (
   <div style={{
     minHeight: "100vh",
@@ -120,6 +166,7 @@ function ProductDetailContent({ params }) {
   const searchParams = useSearchParams();
 
   const [frames, setFrames] = useState([]);
+  const [framesLoaded, setFramesLoaded] = useState(false);
   const [selectedFrame, setSelectedFrame] = useState(null);
 
   const isBoardGame = (f) => {
@@ -146,54 +193,54 @@ function ProductDetailContent({ params }) {
   const fileInputRef = useRef(null);
   const [carouselIndex, setCarouselIndex] = useState(0);
 
-  // Wall gallery slider items
-  const [sliderItems, setSliderItems] = useState([
-    {
-      id: 1,
-      title: "Rustic Living",
-      description: "Our premium textured oak frame transforms simple spaces into organic sanctuaries of memory.",
-      imageUrl: "/images/wall_frame_1.png"
-    },
-    {
-      id: 2,
-      title: "Artist's Atelier",
-      description: "Vintage studio paneled walls decorated with museum-grade walnut and gilt frames.",
-      imageUrl: "/images/wall_frame_2.png"
-    },
-    {
-      id: 3,
-      title: "Exhibition Hall",
-      description: "Sleek gallery black borders casting elegant shadows under minimalist spotlight beams.",
-      imageUrl: "/images/wall_frame_3.png"
-    },
-    {
-      id: 4,
-      title: "Bohemian Console",
-      description: "Intricately carved wood consoles supporting timeless gold leaf detailing.",
-      imageUrl: "/images/wall_frame_4.png"
-    },
-    {
-      id: 5,
-      title: "Collector's Library",
-      description: "Deep mahogany casework paired with classical portraiture borders.",
-      imageUrl: "/images/wall_frame_5.png"
-    },
-    {
-      id: 6,
-      title: "Serene Plaster",
-      description: "Panoramic horizon perspectives nested above serene master bedroom suites.",
-      imageUrl: "/images/wall_frame_6.png"
-    },
-    {
-      id: 7,
-      title: "Wall Gallery",
-      description: "Bright gallery walls with a dynamic collection of custom sized frames.",
-      imageUrl: "/images/wall_frame_7.png"
+  // Showcase video state (supports 1 or 2 optional videos, matching Services inner page)
+  const [videoDimsMap, setVideoDimsMap] = useState({});
+  const [activeVideo, setActiveVideo] = useState(0);
+  const videoRefs = useRef([]);
+
+  // Wall gallery slider items (dynamically populated from frame.bottomCarouselImages when configured)
+  const [sliderItems, setSliderItems] = useState(DEFAULT_WALL_SLIDES);
+
+  useEffect(() => {
+    if (!selectedFrame) return;
+    const rawSlides = normalizeBottomCarousel(
+      selectedFrame.bottomCarouselImages || selectedFrame.bottomcarouselimages
+    );
+    const customSlides = rawSlides
+      .map((item, idx) => {
+        const imageUrl = (item?.imageUrl || "").trim();
+        if (!imageUrl) return null;
+        const title = item?.title?.trim()
+          ? item.title.trim()
+          : `${selectedFrame.name || "Gallery"} #${idx + 1}`;
+        const description = item?.description?.trim()
+          ? item.description.trim()
+          : (selectedFrame.tag || selectedFrame.desc || "Handcrafted archival framing tailored to your space.");
+        return {
+          id: `${selectedFrame.id || selectedFrame.docId || "frame"}-slide-${idx}-${imageUrl}`,
+          title,
+          description,
+          imageUrl
+        };
+      })
+      .filter(Boolean);
+
+    if (customSlides.length > 0) {
+      // Position slide #1 at nth-child(2) (the active full-bleed hero) when 2+ slides exist
+      if (customSlides.length >= 2) {
+        const last = customSlides[customSlides.length - 1];
+        setSliderItems([last, ...customSlides.slice(0, -1)]);
+      } else {
+        setSliderItems(customSlides);
+      }
+    } else {
+      setSliderItems(DEFAULT_WALL_SLIDES);
     }
-  ]);
+  }, [selectedFrame]);
 
   const handleNextWallSlide = () => {
     setSliderItems(prev => {
+      if (prev.length <= 1) return prev;
       const [first, ...rest] = prev;
       return [...rest, first];
     });
@@ -201,6 +248,7 @@ function ProductDetailContent({ params }) {
 
   const handlePrevWallSlide = () => {
     setSliderItems(prev => {
+      if (prev.length <= 1) return prev;
       const last = prev[prev.length - 1];
       const rest = prev.slice(0, prev.length - 1);
       return [last, ...rest];
@@ -255,6 +303,7 @@ function ProductDetailContent({ params }) {
       } else {
         setFrames([]);
       }
+      setFramesLoaded(true);
     });
     return () => unsub();
   }, []);
@@ -270,7 +319,7 @@ function ProductDetailContent({ params }) {
         setOrientation(isGame ? "square" : (queryOrientation || matched.orientation || "portrait"));
 
         // Auto-select initial (first/smallest) size
-        const sizes = matched.sizes && matched.sizes.length > 0 ? matched.sizes : DEFAULT_SIZES;
+        const sizes = normalizeFrameSizes(matched.sizes, DEFAULT_SIZES);
         if (sizes.length > 0) {
           setSelectedSize(sizes[0].label);
         }
@@ -302,6 +351,10 @@ function ProductDetailContent({ params }) {
     const matched = frames.find((f) => matchFrame(f, frameId));
     if (matched) {
       setSelectedFrame(matched);
+      const nextSizes = normalizeFrameSizes(matched.sizes, DEFAULT_SIZES);
+      if (nextSizes.length > 0 && !nextSizes.some((s) => s.label === selectedSize)) {
+        setSelectedSize(nextSizes[0].label);
+      }
       if (typeof window !== "undefined") {
         const url = `/product/${frameId}${window.location.search}`;
         window.history.pushState({ ...window.history.state, as: url, url }, "", url);
@@ -354,9 +407,7 @@ function ProductDetailContent({ params }) {
   };
 
   // Size specifications and price additions dynamically based on selected frame's settings
-  const frameSizes = selectedFrame?.sizes && selectedFrame.sizes.length > 0
-    ? selectedFrame.sizes
-    : DEFAULT_SIZES;
+  const frameSizes = normalizeFrameSizes(selectedFrame?.sizes, DEFAULT_SIZES);
 
   const getSizePremium = (sizeLabel) => {
     const sizeObj = frameSizes.find(s => s.label === sizeLabel);
@@ -374,14 +425,24 @@ function ProductDetailContent({ params }) {
   const calculatedPriceStr = formatPrice(calculatedPriceNum);
   const isGame = selectedFrame && isBoardGame(selectedFrame);
 
-  // Dynamic inner photo loader: uses custom uploaded thumbnail photo if present, otherwise alternating orientation artwork
+  // Dynamic inner photo loader: switches automatically between admin Portrait and Landscape sample photos when orientation changes
   const getDummyPhoto = () => {
-    if (selectedFrame?.thumbnailUrl) {
-      return selectedFrame.thumbnailUrl;
-    }
+    const landscapeSample = selectedFrame?.landscapeImageUrl || selectedFrame?.landscapeimageurl;
+    const portraitSample = selectedFrame?.portraitImageUrl || selectedFrame?.portraitimageurl;
+    const thumbSample = selectedFrame?.thumbnailUrl || selectedFrame?.thumbnailurl;
     if (orientation === "landscape") {
+      if (landscapeSample) return landscapeSample;
+      if (thumbSample) return thumbSample;
       return "/images/nature.jpg";
     }
+    if (orientation === "portrait") {
+      if (portraitSample) return portraitSample;
+      if (thumbSample) return thumbSample;
+      return "/images/dummyImg.jpg";
+    }
+    if (thumbSample) return thumbSample;
+    if (portraitSample) return portraitSample;
+    if (landscapeSample) return landscapeSample;
     return "/images/dummyImg.jpg";
   };
 
@@ -488,8 +549,78 @@ function ProductDetailContent({ params }) {
     setCartOpen(true);
   };
 
-  if (!selectedFrame) {
+  // ----- Showcase video stage (16:9 landscape / 9:16 portrait, never upscaled) -----
+  const productVideos = (() => {
+    if (!selectedFrame) return [];
+    const raw = selectedFrame.videos;
+    const list = Array.isArray(raw)
+      ? raw
+      : (raw && typeof raw === "object" ? Object.values(raw) : []);
+    const combined = list.filter((u) => typeof u === "string" && u.trim() !== "");
+    const v1 = (selectedFrame.videoUrl || "").trim();
+    const v2 = (selectedFrame.videoUrl2 || "").trim();
+    if (v1 && !combined.includes(v1)) combined.unshift(v1);
+    if (v2 && !combined.includes(v2)) combined.push(v2);
+    return combined.slice(0, 2);
+  })();
+
+  const currentVideoIndex = productVideos.length > 0
+    ? Math.min(activeVideo, productVideos.length - 1)
+    : 0;
+
+  useEffect(() => {
+    setActiveVideo(0);
+  }, [selectedFrame?.id]);
+
+  const knownVideoDims = productVideos.map((src) => videoDimsMap[src]).filter(Boolean);
+  const allVideoDimsKnown = productVideos.length > 0 && knownVideoDims.length === productVideos.length;
+  const firstVideoDims = productVideos[0] ? videoDimsMap[productVideos[0]] : null;
+  const isPortraitVideo = !!firstVideoDims && firstVideoDims.h > firstVideoDims.w;
+  const narrowestVideoWidth = allVideoDimsKnown
+    ? Math.min(...knownVideoDims.map((d) => d.w))
+    : null;
+  const videoStageMaxWidth = isPortraitVideo
+    ? Math.min(narrowestVideoWidth || 420, 420)
+    : Math.min(Math.max(narrowestVideoWidth || 1160, 720), 1160);
+
+  const stepVideo = (dir) => {
+    const count = productVideos.length;
+    if (count < 2) return;
+    setActiveVideo((prev) => (prev + dir + count) % count);
+  };
+
+  useEffect(() => {
+    videoRefs.current.forEach((el, idx) => {
+      if (!el) return;
+      if (idx === currentVideoIndex) {
+        const playback = el.play();
+        if (playback && typeof playback.catch === "function") playback.catch(() => {});
+      } else {
+        el.pause();
+      }
+    });
+  }, [currentVideoIndex, productVideos.length, selectedFrame?.id]);
+
+  if (!framesLoaded) {
     return <ProductPageLoader />;
+  }
+
+  if (!selectedFrame) {
+    return (
+      <div style={{ minHeight: "100vh", background: "#0C0A08", color: "var(--text)", display: "flex", flexDirection: "column" }}>
+        <Navbar onCartOpen={() => setCartOpen(true)} />
+        <main style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "120px 24px", textAlign: "center" }}>
+          <h1 style={{ fontFamily: "var(--font-display)", fontSize: "38px", color: "var(--accent)", marginBottom: "12px" }}>Frame Not Found</h1>
+          <p style={{ fontFamily: "var(--font-serif)", color: "var(--text2)", fontSize: "15px", maxWidth: "460px", lineHeight: 1.6, marginBottom: "24px" }}>
+            We couldn&apos;t find this product in our catalog. It may have been removed or not imported yet.
+          </p>
+          <a href="/catalog" className="btn-premium" style={{ textDecoration: "none", padding: "12px 28px" }}>
+            Browse Catalog
+          </a>
+        </main>
+        <Footer />
+      </div>
+    );
   }
 
   return (
@@ -2100,7 +2231,8 @@ function ProductDetailContent({ params }) {
           display: none;
         }
 
-        .wall-slider-item:nth-of-type(2) .wall-slider-content {
+        .wall-slider-item:nth-of-type(2) .wall-slider-content,
+        .wall-slider-item:only-child .wall-slider-content {
           display: block;
           animation: showWallContent 0.75s ease-in-out 0.3s forwards;
         }
@@ -2256,7 +2388,8 @@ function ProductDetailContent({ params }) {
             width: auto;
             transform: none;
           }
-          .wall-slider-item:nth-of-type(2) .wall-slider-content {
+          .wall-slider-item:nth-of-type(2) .wall-slider-content,
+          .wall-slider-item:only-child .wall-slider-content {
             animation-name: showWallContentMobile;
           }
           @keyframes showWallContentMobile {
@@ -2286,6 +2419,81 @@ function ProductDetailContent({ params }) {
             width: 44px;
             height: 44px;
           }
+        }
+
+        /* Cinema stage clips — matching Services inner page video carousel */
+        .cinema-video {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+          display: block;
+          background: #000;
+          opacity: 0;
+          transition: opacity 0.35s ease;
+          pointer-events: none;
+        }
+        .cinema-video.active {
+          opacity: 1;
+          pointer-events: auto;
+        }
+
+        .video-carousel-arrow {
+          position: absolute;
+          top: 50%;
+          transform: translateY(-50%);
+          width: 44px;
+          height: 44px;
+          border-radius: 50%;
+          background: rgba(28, 15, 7, 0.88);
+          border: 1px solid #dfc38a;
+          color: #dfc38a;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          z-index: 5;
+          padding: 0;
+          transition: all 0.2s ease;
+          box-shadow: 0 6px 18px rgba(0,0,0,0.7);
+        }
+        .video-carousel-arrow:hover {
+          background: #dfc38a;
+          color: #1c0f07;
+          box-shadow: 0 0 16px rgba(223, 195, 138, 0.6);
+        }
+        .video-carousel-arrow.prev { left: -62px; }
+        .video-carousel-arrow.next { right: -62px; }
+
+        @media (max-width: 1320px) {
+          .video-carousel-arrow.prev { left: 10px; }
+          .video-carousel-arrow.next { right: 10px; }
+        }
+
+        .video-carousel-dots {
+          position: relative;
+          z-index: 2;
+          display: flex;
+          gap: 10px;
+          justify-content: center;
+          margin-top: 26px;
+        }
+        .video-carousel-dot {
+          width: 9px;
+          height: 9px;
+          padding: 0;
+          border-radius: 50%;
+          border: 1px solid rgba(223, 195, 138, 0.6);
+          background: transparent;
+          cursor: pointer;
+          transition: all 0.2s ease;
+        }
+        .video-carousel-dot:hover { background: rgba(223, 195, 138, 0.45); }
+        .video-carousel-dot.active {
+          background: #dfc38a;
+          border-color: #dfc38a;
+          transform: scale(1.25);
         }
       ` }} />
 
@@ -2864,6 +3072,156 @@ function ProductDetailContent({ params }) {
         </div>
       </section>
 
+      {/* LUXURY THEATRICAL VIDEO SHOWCASE — single video plays full-width, two become a carousel */}
+      {productVideos.length > 0 && (
+        <section className="service-cinema-section" style={{
+          position: "relative",
+          width: "100%",
+          padding: "90px 24px 50px",
+          background: "radial-gradient(ellipse 80% 50% at 50% 0%, rgba(201, 168, 76, 0.08) 0%, #080605 70%)",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          overflow: "hidden",
+          borderTop: "1px solid rgba(201, 168, 76, 0.15)",
+        }}>
+          {/* Ambient Glow Background Accent */}
+          <div style={{
+            position: "absolute",
+            top: "20%",
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: "800px",
+            height: "400px",
+            background: "radial-gradient(circle, rgba(201, 168, 76, 0.12) 0%, transparent 70%)",
+            filter: "blur(60px)",
+            pointerEvents: "none",
+            zIndex: 1
+          }} />
+
+          {/* Section Header */}
+          <div style={{
+            position: "relative",
+            zIndex: 2,
+            textAlign: "center",
+            maxWidth: "700px",
+            marginBottom: "40px"
+          }}>
+            <h2 style={{
+              fontFamily: "var(--font-display)",
+              fontSize: "clamp(26px, 3.5vw, 36px)",
+              color: "var(--text)",
+              margin: "0 0 10px 0",
+              letterSpacing: "0.02em"
+            }}>
+              {selectedFrame.name} {productVideos.length > 1 ? "videos" : "video"}
+            </h2>
+            {productVideos.length > 1 && (
+              <p style={{
+                fontFamily: "var(--font-typewriter)",
+                fontSize: "11px",
+                letterSpacing: "0.14em",
+                textTransform: "uppercase",
+                color: "var(--accent)",
+                margin: 0
+              }}>
+                {currentVideoIndex + 1} / {productVideos.length}
+              </p>
+            )}
+          </div>
+
+          {/* Theatrical Video Screen Frame */}
+          <div style={{
+            position: "relative",
+            zIndex: 2,
+            width: "100%",
+            maxWidth: `${videoStageMaxWidth}px`,
+            margin: "0 auto",
+          }}>
+            <div style={{
+              position: "relative",
+              borderRadius: "18px",
+              padding: "10px",
+              background: "linear-gradient(145deg, rgba(45, 34, 20, 0.9) 0%, rgba(18, 14, 10, 0.95) 100%)",
+              border: "1.5px solid rgba(201, 168, 76, 0.4)",
+              boxShadow: "0 30px 80px rgba(0, 0, 0, 0.9), 0 0 40px rgba(201, 168, 76, 0.15), inset 0 1px 2px rgba(255, 235, 180, 0.25)",
+            }}>
+              <div style={{
+                position: "relative",
+                borderRadius: "12px",
+                overflow: "hidden",
+                background: "#000",
+                border: "1px solid rgba(0, 0, 0, 0.8)",
+                boxShadow: "inset 0 4px 20px rgba(0, 0, 0, 0.8)",
+                aspectRatio: isPortraitVideo ? "9 / 16" : "16 / 9",
+              }}>
+                {productVideos.map((videoSrc, idx) => (
+                  <video
+                    key={`${selectedFrame.id || "frame"}-${videoSrc}-${idx}`}
+                    ref={(el) => { videoRefs.current[idx] = el; }}
+                    src={videoSrc}
+                    autoPlay={idx === currentVideoIndex}
+                    loop
+                    muted
+                    playsInline
+                    preload="metadata"
+                    disablePictureInPicture
+                    onLoadedMetadata={(e) => {
+                      const v = e.currentTarget;
+                      if (v.videoWidth && v.videoHeight) {
+                        setVideoDimsMap((prev) => (
+                          prev[videoSrc] ? prev : { ...prev, [videoSrc]: { w: v.videoWidth, h: v.videoHeight } }
+                        ));
+                      }
+                    }}
+                    className={`cinema-video ${idx === currentVideoIndex ? "active" : ""}`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {productVideos.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => stepVideo(-1)}
+                  className="video-carousel-arrow prev"
+                  aria-label="Previous video"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ display: "block" }}>
+                    <polyline points="15 18 9 12 15 6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepVideo(1)}
+                  className="video-carousel-arrow next"
+                  aria-label="Next video"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ display: "block" }}>
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </button>
+              </>
+            )}
+          </div>
+
+          {productVideos.length > 1 && (
+            <div className="video-carousel-dots">
+              {productVideos.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setActiveVideo(idx)}
+                  className={`video-carousel-dot ${idx === currentVideoIndex ? "active" : ""}`}
+                  aria-label={`Play video ${idx + 1}`}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Wall Gallery Slider Section */}
       <section className="wall-gallery-slider-section">
 
@@ -2882,14 +3240,16 @@ function ProductDetailContent({ params }) {
             </li>
           ))}
         </ul>
-        <nav className="wall-slider-nav">
-          <button className="wall-slider-nav-btn prev" onClick={handlePrevWallSlide}>
-            &larr;
-          </button>
-          <button className="wall-slider-nav-btn next" onClick={handleNextWallSlide}>
-            &rarr;
-          </button>
-        </nav>
+        {sliderItems.length > 1 && (
+          <nav className="wall-slider-nav">
+            <button className="wall-slider-nav-btn prev" onClick={handlePrevWallSlide}>
+              &larr;
+            </button>
+            <button className="wall-slider-nav-btn next" onClick={handleNextWallSlide}>
+              &rarr;
+            </button>
+          </nav>
+        )}
       </section>
 
       <Footer />
@@ -2905,7 +3265,7 @@ function ProductDetailContent({ params }) {
           {cartItems.length === 0 ? (
             <div className="cart-empty">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="cart-empty-icon">
-                <path fillRule="evenodd" d="M7.5 6v.75H5.513c-.96 0-1.764.724-1.865 1.679l-1.263 12A1.875 1.875 0 0 0 4.25 22.5h15.5a1.875 1.875 0 0 0 1.865-2.071l-1.263-12a1.875 1.875 0 0 0-1.865-1.679H16.5V6a4.5 4.5 0 1 0-9 0ZM12 3a3 3 0 0 0-3 3v.75h6V6a3 3 0 0 0-3-3Zm-3 8.25a.75.75 0 1 0 0-1.5.75 0 0 0 0 1.5Zm6 0a.75.75 0 1 0 0-1.5.75 0 0 0 0 1.5Z" clipRule="evenodd" />
+                <path fillRule="evenodd" d="M7.5 6v.75H5.513c-.96 0-1.764.724-1.865 1.679l-1.263 12A1.875 1.875 0 0 0 4.25 22.5h15.5a1.875 1.875 0 0 0 1.865-2.071l-1.263-12a1.875 1.875 0 0 0-1.865-1.679H16.5V6a4.5 4.5 0 1 0-9 0ZM12 3a3 3 0 0 0-3 3v.75h6V6a3 3 0 0 0-3-3Zm-3 8.25a0.75 0.75 0 1 0 0-1.5 0.75 0.75 0 0 0 0 1.5Zm6 0a0.75 0.75 0 1 0 0-1.5 0.75 0.75 0 0 0 0 1.5Z" clipRule="evenodd" />
               </svg>
               <p>Your shopping cart is empty.</p>
               <button className="btn-nav-primary" style={{ marginTop: "16px" }} onClick={() => setCartOpen(false)}>

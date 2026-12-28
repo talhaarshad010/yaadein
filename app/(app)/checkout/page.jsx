@@ -2232,6 +2232,7 @@ export default function CheckoutPage() {
     city: "",
     state: "",
     zip: "",
+    notes: "",
   });
   const [orderSuccess, setOrderSuccess] = useState(false);
   const [orderId, setOrderId] = useState("");
@@ -2416,11 +2417,14 @@ export default function CheckoutPage() {
         image: s.image
       }));
 
+      const trimmedNotes = formData.notes.trim();
       const orderData = {
         customer: {
           ...formData,
+          notes: trimmedNotes,
           fullName: formData.name
         },
+        notes: trimmedNotes,
         items: [...processedItems, ...serviceItems],
         subtotal,
         shipping,
@@ -2453,6 +2457,7 @@ export default function CheckoutPage() {
           `Customer Name: *${formData.name}*\n` +
           `Phone: *${formData.phone}*\n` +
           `Address: *${formData.address}, ${formData.city}, ${formData.state} ${formData.zip}*\n` +
+          (trimmedNotes ? `Additional Notes: *${trimmedNotes}*\n` : "") +
           `Payment Method: *${paymentMethod}*\n` +
           `Grand Total: *Rs. ${total.toLocaleString()}*\n\n` +
           `Please find the attached receipt screenshot below. Thank you!`;
@@ -3103,6 +3108,11 @@ export default function CheckoutPage() {
           appearance: none;
         }
         .form-control:focus { border-color: var(--accent); }
+        textarea.form-control {
+          resize: vertical;
+          min-height: 92px;
+          line-height: 1.5;
+        }
 
         .sub-row {
           display: grid;
@@ -4335,6 +4345,14 @@ export default function CheckoutPage() {
                   {formData.address}, {formData.city}, {formData.state} {formData.zip}
                 </strong>
               </div>
+              {formData.notes.trim() && (
+                <div className="success-row">
+                  <span>Additional Notes:</span>
+                  <strong style={{ textAlign: "right", maxWidth: "240px", whiteSpace: "pre-wrap" }}>
+                    {formData.notes.trim()}
+                  </strong>
+                </div>
+              )}
               <div className="success-row">
                 <span>Payment Method:</span>
                 <strong>{paymentMethod}</strong>
@@ -4522,6 +4540,20 @@ export default function CheckoutPage() {
                         />
                       </div>
                     </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label>
+                      Additional Notes <span style={{ fontWeight: 400, opacity: 0.7, textTransform: "none", letterSpacing: "normal" }}>(Optional)</span>
+                    </label>
+                    <textarea
+                      name="notes"
+                      rows={3}
+                      className="form-control"
+                      placeholder="Any special framing instructions, gift message, delivery timing, or customization notes..."
+                      value={formData.notes}
+                      onChange={handleChange}
+                    />
                   </div>
 
                   {/* Delivery Timeline Note */}

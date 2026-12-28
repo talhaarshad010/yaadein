@@ -34,7 +34,10 @@ export const INITIAL_DEFAULT_SERVICES = [
     imageUrl: "/images/instagram_mirror_selfie.jpg",
     featuredImage: "/images/instagram_mirror_selfie.jpg",
     images: ["/images/instagram_mirror_selfie.jpg"],
+    bottomCarouselImages: [],
     videoUrl: "",
+    videoUrl2: "",
+    videos: [],
     orientation: "portrait",
     enableUploadPhoto: false,
     enableChooseFrame: false,
@@ -63,7 +66,10 @@ export const INITIAL_DEFAULT_SERVICES = [
     imageUrl: "/images/nikkahnama_images/sample1.jpeg",
     featuredImage: "/images/nikkahnama_images/sample1.jpeg",
     images: ["/images/nikkahnama_images/sample1.jpeg"],
+    bottomCarouselImages: [],
     videoUrl: "",
+    videoUrl2: "",
+    videos: [],
     orientation: "portrait",
     enableUploadPhoto: true,
     enableChooseFrame: true,
@@ -91,7 +97,10 @@ export const INITIAL_DEFAULT_SERVICES = [
     imageUrl: "/images/photo_restoration.png",
     featuredImage: "/images/photo_restoration.png",
     images: ["/images/photo_restoration.png"],
+    bottomCarouselImages: [],
     videoUrl: "",
+    videoUrl2: "",
+    videos: [],
     orientation: "landscape",
     enableUploadPhoto: true,
     enableChooseFrame: true,
@@ -119,7 +128,10 @@ export const INITIAL_DEFAULT_SERVICES = [
     imageUrl: "/images/restoration/child_after.png",
     featuredImage: "/images/restoration/child_after.png",
     images: ["/images/restoration/child_after.png"],
+    bottomCarouselImages: [],
     videoUrl: "",
+    videoUrl2: "",
+    videos: [],
     orientation: "landscape",
     enableUploadPhoto: true,
     enableChooseFrame: false,
@@ -137,6 +149,94 @@ export const INITIAL_DEFAULT_SERVICES = [
     ctaLink: "/services/photo-editing",
   },
 ];
+
+const toUrlList = (val) => {
+  if (!val) return [];
+  const arr = Array.isArray(val) ? val : Object.values(val);
+  return arr.filter((u) => typeof u === "string" && u.trim() !== "");
+};
+
+const isBeforeAfterSlug = (slugVal) => {
+  const clean = String(slugVal || "").trim().replace(/^\//, "").toLowerCase();
+  return clean === "photo-restoration" || clean === "photo-editing";
+};
+
+const DEFAULT_BEFORE_AFTER_BY_SLUG = {
+  "photo-restoration": [
+    {
+      id: "ba_couple",
+      title: "1940s Couple Portrait",
+      desc: "Removed deep scratches, yellowing, and creases while sharpening faces.",
+      beforeUrl: "/images/restoration/couple_before.png",
+      afterUrl: "/images/restoration/couple_after.png",
+    },
+    {
+      id: "ba_family",
+      title: "Faded Color Family Photo",
+      desc: "Restored natural color tones, contrast, and fixed torn paper edges.",
+      beforeUrl: "/images/restoration/family_before.png",
+      afterUrl: "/images/restoration/family_after.png",
+    },
+    {
+      id: "ba_soldier",
+      title: "Sepia Soldier Portrait",
+      desc: "Fixed heavy water stain damage and reconstructed missing corners.",
+      beforeUrl: "/images/restoration/soldier_before.png",
+      afterUrl: "/images/restoration/soldier_after.png",
+    },
+    {
+      id: "ba_child",
+      title: "Blurry Childhood Memory",
+      desc: "AI upscaled, de-blurred, and enhanced facial details for printing.",
+      beforeUrl: "/images/restoration/child_before.png",
+      afterUrl: "/images/restoration/child_after.png",
+    },
+    {
+      id: "ba_landscape",
+      title: "Sun-Faded Vintage Landscape",
+      desc: "Rebalanced color channels to remove yellow-blue shifts.",
+      beforeUrl: "/images/restoration/landscape_before.png",
+      afterUrl: "/images/restoration/landscape_after.png",
+    },
+  ],
+  "photo-editing": [
+    {
+      id: "ba_edit_child",
+      title: "Portrait Beauty Retouching",
+      desc: "Smoothened skin textures, enhanced lighting, and removed background distractions.",
+      beforeUrl: "/images/restoration/child_before.png",
+      afterUrl: "/images/restoration/child_after.png",
+    },
+    {
+      id: "ba_edit_landscape",
+      title: "Landscape Color Grading",
+      desc: "Corrected exposure, enhanced colors, and brought out hidden cloud details.",
+      beforeUrl: "/images/restoration/landscape_before.png",
+      afterUrl: "/images/restoration/landscape_after.png",
+    },
+    {
+      id: "ba_edit_soldier",
+      title: "Vintage Portrait Enhancement",
+      desc: "Fixed contrast issues, sharpened facial details, and enhanced overall clarity.",
+      beforeUrl: "/images/restoration/soldier_before.png",
+      afterUrl: "/images/restoration/soldier_after.png",
+    },
+  ],
+};
+
+const normalizeBeforeAfterPairs = (val) => {
+  if (!val) return [];
+  const arr = Array.isArray(val) ? val : Object.values(val);
+  return arr
+    .filter((p) => p && typeof p === "object")
+    .map((p, i) => ({
+      id: p.id || `ba_${i}`,
+      title: String(p.title || ""),
+      desc: String(p.desc || ""),
+      beforeUrl: String(p.beforeUrl || p.before || "").trim(),
+      afterUrl: String(p.afterUrl || p.after || "").trim(),
+    }));
+};
 
 export default function AdminServicesPage() {
   const [services, setServices] = useState([]);
@@ -156,12 +256,18 @@ export default function AdminServicesPage() {
     imageUrl: "",
     featuredImage: "",
     images: [],
+    bottomCarouselImages: [],
+    beforeAfterPairs: [],
+    beforeAfterCustomized: false,
     videoUrl: "",
-    videos: [],
+    videoUrl2: "",
+    videos: ["", ""],
     orientation: "portrait", // portrait | landscape
     enableUploadPhoto: true,
     enableChooseFrame: true,
+    chooseFrameRequired: true,
     enableSelectSize: true,
+    sizeOptions: [],
     enableMultipleImages: true,
     enableNavigationButton: true,
     features: [],
@@ -170,52 +276,54 @@ export default function AdminServicesPage() {
   });
 
   const [featureInput, setFeatureInput] = useState("");
-  const [videoUrlInput, setVideoUrlInput] = useState("");
 
   // Cloudinary credentials
   const cloudinaryCloud = "hpikhwjw";
   const cloudinaryPreset = "ml_default";
-  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [uploadingVideoSlot, setUploadingVideoSlot] = useState(null); // null | 0 | 1
   const [uploadingImages, setUploadingImages] = useState(false);
+  const [uploadingBottomImages, setUploadingBottomImages] = useState(false);
+  const [uploadingBeforeAfterKey, setUploadingBeforeAfterKey] = useState(null); // e.g. "0-before" | "0-after"
 
-  // Upload video files directly to Cloudinary so we store lightweight CDN URLs, not 10MB+ base64 strings
-  const handleVideoFileChange = async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
+  // Upload a single video into slot 0 (Video 1) or slot 1 (Video 2 - Optional)
+  const handleSlotVideoFileChange = async (slotIdx, e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
 
-    setUploadingVideo(true);
-    let uploaded = 0;
+    setUploadingVideoSlot(slotIdx);
 
-    for (const file of files) {
-      const dataUpload = new FormData();
-      dataUpload.append("file", file);
-      dataUpload.append("upload_preset", cloudinaryPreset);
+    const dataUpload = new FormData();
+    dataUpload.append("file", file);
+    dataUpload.append("upload_preset", cloudinaryPreset);
 
-      try {
-        const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudinaryCloud}/video/upload`, {
-          method: "POST",
-          body: dataUpload,
-        });
-        if (!res.ok) {
-          const err = await res.json();
-          throw new Error(err.error?.message || "Video upload failed");
-        }
-        const result = await res.json();
-        setServiceForm((prev) => {
-          const nextVideos = [...(prev.videos || []), result.secure_url];
-          return { ...prev, videos: nextVideos, videoUrl: nextVideos[0] };
-        });
-        uploaded += 1;
-      } catch (err) {
-        alert(`Video upload failed for "${file.name}": ${err.message}`);
+    try {
+      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudinaryCloud}/video/upload`, {
+        method: "POST",
+        body: dataUpload,
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error?.message || "Video upload failed");
       }
-    }
-
-    e.target.value = "";
-    setUploadingVideo(false);
-    if (uploaded > 0) {
-      setMessage(`✅ ${uploaded} video${uploaded > 1 ? "s" : ""} uploaded successfully!`);
+      const result = await res.json();
+      setServiceForm((prev) => {
+        const nextSlots = [prev.videos?.[0] || "", prev.videos?.[1] || ""];
+        nextSlots[slotIdx] = result.secure_url;
+        const clean = nextSlots.filter(Boolean);
+        return {
+          ...prev,
+          videos: nextSlots,
+          videoUrl: clean[0] || "",
+          videoUrl2: clean[1] || "",
+        };
+      });
+      setMessage(`✅ Video ${slotIdx + 1} uploaded successfully!`);
       setTimeout(() => setMessage(""), 4000);
+    } catch (err) {
+      alert(`Video ${slotIdx + 1} upload failed for "${file.name}": ${err.message}`);
+    } finally {
+      e.target.value = "";
+      setUploadingVideoSlot(null);
     }
   };
 
@@ -258,36 +366,35 @@ export default function AdminServicesPage() {
     setServiceForm((prev) => ({ ...prev, sizeOptions: seedSizeOptions(prev.priceInfo) }));
   };
 
-  // ----- Video list helpers (order here is the carousel order on the service page) -----
-  const addVideoUrl = () => {
-    const url = videoUrlInput.trim();
-    if (!url) return;
+  // ----- Video slot helpers (Video 1 + optional Video 2 for carousel) -----
+  const removeVideoSlot = (slotIdx) => {
     setServiceForm((prev) => {
-      if ((prev.videos || []).includes(url)) return prev;
-      const nextVideos = [...(prev.videos || []), url];
-      return { ...prev, videos: nextVideos, videoUrl: nextVideos[0] };
-    });
-    setVideoUrlInput("");
-  };
-
-  const removeVideo = (vIdx) => {
-    setServiceForm((prev) => {
-      const nextVideos = (prev.videos || []).filter((_, i) => i !== vIdx);
-      return { ...prev, videos: nextVideos, videoUrl: nextVideos[0] || "" };
+      const nextSlots = [prev.videos?.[0] || "", prev.videos?.[1] || ""];
+      nextSlots[slotIdx] = "";
+      const clean = nextSlots.filter(Boolean);
+      return {
+        ...prev,
+        videos: nextSlots,
+        videoUrl: clean[0] || "",
+        videoUrl2: clean[1] || "",
+      };
     });
   };
 
-  const moveVideo = (vIdx, dir) => {
+  const swapVideoSlots = () => {
     setServiceForm((prev) => {
-      const nextVideos = [...(prev.videos || [])];
-      const target = vIdx + dir;
-      if (target < 0 || target >= nextVideos.length) return prev;
-      [nextVideos[vIdx], nextVideos[target]] = [nextVideos[target], nextVideos[vIdx]];
-      return { ...prev, videos: nextVideos, videoUrl: nextVideos[0] || "" };
+      const nextSlots = [prev.videos?.[1] || "", prev.videos?.[0] || ""];
+      const clean = nextSlots.filter(Boolean);
+      return {
+        ...prev,
+        videos: nextSlots,
+        videoUrl: clean[0] || "",
+        videoUrl2: clean[1] || "",
+      };
     });
   };
 
-  // Upload image files directly to Cloudinary
+  // Upload MAIN UPPER image files directly to Cloudinary
   const handleImagesUpload = async (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -318,7 +425,129 @@ export default function AdminServicesPage() {
         console.error("Error uploading image to Cloudinary:", err);
       }
     }
+    e.target.value = "";
     setUploadingImages(false);
+  };
+
+  // Upload BOTTOM CAROUSEL image files directly to Cloudinary (completely separate from upper images)
+  const handleBottomImagesUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    setUploadingBottomImages(true);
+    for (const file of files) {
+      const dataUpload = new FormData();
+      dataUpload.append("file", file);
+      dataUpload.append("upload_preset", cloudinaryPreset);
+      try {
+        const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudinaryCloud}/image/upload`, {
+          method: "POST",
+          body: dataUpload,
+        });
+        if (res.ok) {
+          const result = await res.json();
+          setServiceForm((prev) => ({
+            ...prev,
+            bottomCarouselImages: [...(prev.bottomCarouselImages || []), result.secure_url],
+          }));
+        }
+      } catch (err) {
+        console.error("Error uploading bottom carousel image to Cloudinary:", err);
+      }
+    }
+    e.target.value = "";
+    setUploadingBottomImages(false);
+  };
+
+  const removeBottomImage = (bIdx) => {
+    setServiceForm((prev) => ({
+      ...prev,
+      bottomCarouselImages: (prev.bottomCarouselImages || []).filter((_, i) => i !== bIdx),
+    }));
+  };
+
+  const moveBottomImage = (bIdx, dir) => {
+    setServiceForm((prev) => {
+      const next = [...(prev.bottomCarouselImages || [])];
+      const target = bIdx + dir;
+      if (target < 0 || target >= next.length) return prev;
+      [next[bIdx], next[target]] = [next[target], next[bIdx]];
+      return { ...prev, bottomCarouselImages: next };
+    });
+  };
+
+  // ----- Before & After Variation Pairs (Photo Restoration & Photo Editing) -----
+  const addBeforeAfterPair = () => {
+    setServiceForm((prev) => ({
+      ...prev,
+      beforeAfterPairs: [
+        ...(prev.beforeAfterPairs || []),
+        {
+          id: `ba_${Date.now().toString(36)}`,
+          title: "",
+          desc: "",
+          beforeUrl: "",
+          afterUrl: "",
+        },
+      ],
+    }));
+  };
+
+  const updateBeforeAfterField = (idx, field, value) => {
+    setServiceForm((prev) => {
+      const next = [...(prev.beforeAfterPairs || [])];
+      if (!next[idx]) return prev;
+      next[idx] = { ...next[idx], [field]: value };
+      return { ...prev, beforeAfterPairs: next };
+    });
+  };
+
+  const removeBeforeAfterPair = (idx) => {
+    setServiceForm((prev) => ({
+      ...prev,
+      beforeAfterPairs: (prev.beforeAfterPairs || []).filter((_, i) => i !== idx),
+    }));
+  };
+
+  const moveBeforeAfterPair = (idx, dir) => {
+    setServiceForm((prev) => {
+      const next = [...(prev.beforeAfterPairs || [])];
+      const target = idx + dir;
+      if (target < 0 || target >= next.length) return prev;
+      [next[idx], next[target]] = [next[target], next[idx]];
+      return { ...prev, beforeAfterPairs: next };
+    });
+  };
+
+  const handleBeforeAfterImageUpload = async (idx, side, e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const uploadKey = `${idx}-${side}`;
+    setUploadingBeforeAfterKey(uploadKey);
+
+    const dataUpload = new FormData();
+    dataUpload.append("file", file);
+    dataUpload.append("upload_preset", cloudinaryPreset);
+
+    try {
+      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudinaryCloud}/image/upload`, {
+        method: "POST",
+        body: dataUpload,
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error?.message || "Image upload failed");
+      }
+      const result = await res.json();
+      const field = side === "before" ? "beforeUrl" : "afterUrl";
+      updateBeforeAfterField(idx, field, result.secure_url);
+    } catch (err) {
+      alert(`Failed to upload ${side} image: ${err.message}`);
+    } finally {
+      e.target.value = "";
+      setUploadingBeforeAfterKey(null);
+    }
   };
 
   useEffect(() => {
@@ -366,28 +595,50 @@ export default function AdminServicesPage() {
       imageUrl: "/images/bespoke_framing.png",
       featuredImage: "/images/bespoke_framing.png",
       images: ["/images/bespoke_framing.png"],
+      bottomCarouselImages: [],
+      beforeAfterPairs: [],
+      beforeAfterCustomized: false,
       videoUrl: "",
-      videos: [],
+      videoUrl2: "",
+      videos: ["", ""],
+      orientation: "portrait",
+      enableUploadPhoto: true,
+      enableChooseFrame: true,
+      chooseFrameRequired: true,
+      enableSelectSize: true,
+      sizeOptions: seedSizeOptions(""),
+      enableMultipleImages: true,
+      enableNavigationButton: true,
       features: [],
       ctaText: "Explore Details",
       ctaLink: "/contact",
     });
     setFeatureInput("");
-    setVideoUrlInput("");
     setIsModalOpen(true);
   };
 
   const openEditModal = (idx) => {
     setEditIndex(idx);
     const item = services[idx];
-    const initialImages = Array.isArray(item.images) && item.images.length > 0
-      ? item.images
+    const parsedImages = toUrlList(item.images);
+    const initialImages = parsedImages.length > 0
+      ? parsedImages
       : (item.imageUrl ? [item.imageUrl] : ["/images/bespoke_framing.png"]);
     const initialFeatured = item.featuredImage || item.imageUrl || initialImages[0] || "/images/bespoke_framing.png";
-    // Older services stored a single videoUrl; newer ones keep an ordered videos array.
-    const initialVideos = Array.isArray(item.videos) && item.videos.length > 0
-      ? item.videos.filter(Boolean)
-      : (item.videoUrl ? [item.videoUrl] : []);
+    const initialBottomImages = toUrlList(item.bottomCarouselImages);
+
+    const cleanSlugForSeed = String(item.slug || item.id || "").trim().replace(/^\//, "").toLowerCase();
+    const savedPairs = normalizeBeforeAfterPairs(item.beforeAfterPairs);
+    const initialBeforeAfterPairs = item.beforeAfterCustomized
+      ? savedPairs
+      : (savedPairs.length > 0 ? savedPairs : (DEFAULT_BEFORE_AFTER_BY_SLUG[cleanSlugForSeed] || []));
+
+    // Older services stored a single videoUrl; newer ones keep an ordered videos array (up to 2).
+    const parsedVideos = toUrlList(item.videos);
+    const combinedVideos = [...parsedVideos];
+    if (item.videoUrl && !combinedVideos.includes(item.videoUrl)) combinedVideos.unshift(item.videoUrl);
+    if (item.videoUrl2 && !combinedVideos.includes(item.videoUrl2)) combinedVideos.push(item.videoUrl2);
+    const videoSlots = [combinedVideos[0] || "", combinedVideos[1] || ""];
 
     setServiceForm({
       title: item.title || "",
@@ -399,11 +650,19 @@ export default function AdminServicesPage() {
       imageUrl: initialFeatured,
       featuredImage: initialFeatured,
       images: initialImages,
-      videoUrl: initialVideos[0] || "",
-      videos: initialVideos,
+      bottomCarouselImages: initialBottomImages,
+      beforeAfterPairs: initialBeforeAfterPairs,
+      beforeAfterCustomized: !!item.beforeAfterCustomized,
+      videoUrl: videoSlots[0],
+      videoUrl2: videoSlots[1],
+      videos: videoSlots,
       orientation: item.orientation || "portrait",
       enableUploadPhoto: item.enableUploadPhoto !== undefined ? !!item.enableUploadPhoto : true,
       enableChooseFrame: item.enableChooseFrame !== undefined ? !!item.enableChooseFrame : true,
+      chooseFrameRequired:
+        item.chooseFrameRequired !== undefined
+          ? !!item.chooseFrameRequired
+          : (item.enableChooseFrame !== false && cleanSlugForSeed !== "photo-restoration"),
       enableSelectSize: item.enableSelectSize !== undefined ? !!item.enableSelectSize : true,
       // Existing services have no saved options — seed the built-in list so the
       // admin edits what the page is already showing.
@@ -417,7 +676,6 @@ export default function AdminServicesPage() {
       ctaLink: item.ctaLink || `/services/${item.slug || ""}`,
     });
     setFeatureInput("");
-    setVideoUrlInput("");
     setIsModalOpen(true);
   };
 
@@ -456,7 +714,27 @@ export default function AdminServicesPage() {
   const handleModalSave = async (e) => {
     e.preventDefault();
     const cleanSlug = serviceForm.slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-") || serviceForm.title.toLowerCase().replace(/[^a-z0-9-]/g, "-");
-    const cleanVideos = (serviceForm.videos || []).filter(Boolean);
+    const cleanVideos = (serviceForm.videos || []).map((v) => String(v || "").trim()).filter(Boolean).slice(0, 2);
+    const cleanBottomImages = (serviceForm.bottomCarouselImages || []).map((u) => String(u || "").trim()).filter(Boolean);
+
+    const isBA = isBeforeAfterSlug(cleanSlug);
+    const rawPairs = normalizeBeforeAfterPairs(serviceForm.beforeAfterPairs);
+    if (isBA) {
+      const halfFilledIdx = rawPairs.findIndex((p) => (p.beforeUrl && !p.afterUrl) || (!p.beforeUrl && p.afterUrl));
+      if (halfFilledIdx !== -1) {
+        alert(`Before & After Variation #${halfFilledIdx + 1} is missing either its Before or After image. Please upload both images or remove the variation before saving.`);
+        return;
+      }
+    }
+    const cleanBeforeAfterPairs = rawPairs
+      .filter((p) => p.beforeUrl && p.afterUrl)
+      .map((p, i) => ({
+        id: p.id || `ba_${i}`,
+        title: p.title.trim(),
+        desc: p.desc.trim(),
+        beforeUrl: p.beforeUrl,
+        afterUrl: p.afterUrl,
+      }));
 
     // Drop unlabelled rows and coerce prices, so the service page never has to
     // guess at half-filled options.
@@ -473,10 +751,14 @@ export default function AdminServicesPage() {
       id: cleanSlug,
       slug: cleanSlug,
       imageUrl: serviceForm.featuredImage || serviceForm.imageUrl,
+      bottomCarouselImages: cleanBottomImages,
+      beforeAfterPairs: cleanBeforeAfterPairs,
+      beforeAfterCustomized: isBA ? true : !!serviceForm.beforeAfterCustomized,
       videos: cleanVideos,
       sizeOptions: cleanSizeOptions,
       // Kept in sync so anything still reading the old single field keeps working.
       videoUrl: cleanVideos[0] || "",
+      videoUrl2: cleanVideos[1] || "",
     };
 
     const updatedList = [...services];
@@ -729,10 +1011,31 @@ export default function AdminServicesPage() {
                   <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#fff", cursor: "pointer", background: "rgba(255,255,255,0.03)", padding: "8px 10px", borderRadius: 6, border: "1px solid rgba(255,255,255,0.06)" }}>
                     <input
                       type="checkbox"
-                      checked={serviceForm.enableChooseFrame}
-                      onChange={(e) => setServiceForm({ ...serviceForm, enableChooseFrame: e.target.checked })}
+                      checked={!!serviceForm.enableChooseFrame && !!serviceForm.chooseFrameRequired}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setServiceForm({ ...serviceForm, enableChooseFrame: true, chooseFrameRequired: true });
+                        } else {
+                          setServiceForm({ ...serviceForm, enableChooseFrame: false, chooseFrameRequired: false });
+                        }
+                      }}
                     />
-                    <span><strong>Choose Frame</strong> Modal</span>
+                    <span><strong>Choose Frame Modal</strong> (Required)</span>
+                  </label>
+
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#fff", cursor: "pointer", background: "rgba(255,255,255,0.03)", padding: "8px 10px", borderRadius: 6, border: "1px solid rgba(255,255,255,0.06)" }}>
+                    <input
+                      type="checkbox"
+                      checked={!!serviceForm.enableChooseFrame && !serviceForm.chooseFrameRequired}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setServiceForm({ ...serviceForm, enableChooseFrame: true, chooseFrameRequired: false });
+                        } else {
+                          setServiceForm({ ...serviceForm, enableChooseFrame: false, chooseFrameRequired: false });
+                        }
+                      }}
+                    />
+                    <span><strong>Choose Frame Modal</strong> (Optional)</span>
                   </label>
 
                   <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#fff", cursor: "pointer", background: "rgba(255,255,255,0.03)", padding: "8px 10px", borderRadius: 6, border: "1px solid rgba(255,255,255,0.06)" }}>
@@ -860,10 +1163,202 @@ export default function AdminServicesPage() {
                 </div>
               )}
 
-              {/* Multiple Photos & Featured Image Management */}
+              {/* Before & After Variations (Only for Old Photo Restoration & Photo Editing) */}
+              {isBeforeAfterSlug(serviceForm.slug) && (
+                <div style={{ marginTop: 6, background: "rgba(201, 168, 76, 0.06)", border: "1.5px solid rgba(201, 168, 76, 0.35)", borderRadius: 10, padding: 16 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
+                    <label style={{ fontSize: 13, color: "var(--accent)", fontWeight: 700 }}>
+                      Before &amp; After Variations (2 Real Images per Slider)
+                    </label>
+                    <span style={{ fontSize: 10, background: "rgba(201,168,76,0.22)", color: "#dfc38a", padding: "2px 8px", borderRadius: 4, fontWeight: 700 }}>
+                      {(serviceForm.beforeAfterPairs || []).filter((p) => p.beforeUrl && p.afterUrl).length} active variation{(serviceForm.beforeAfterPairs || []).filter((p) => p.beforeUrl && p.afterUrl).length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+
+                  <p style={{ fontSize: 11, color: "var(--text2)", margin: "0 0 12px 0", lineHeight: 1.55 }}>
+                    Upload <strong>2 actual images</strong> for each variation: the original <strong>Before</strong> photo and the restored/edited <strong>After</strong> photo.
+                    Customers drag the slider between these two real images in the top frame preview, the Before &amp; After showcase grid, and the /services card (uses Variation #1).
+                  </p>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    {(serviceForm.beforeAfterPairs || []).length === 0 && (
+                      <div style={{ fontSize: 11, color: "var(--text2)", fontStyle: "italic", padding: "8px 0" }}>
+                        No Before &amp; After variations added yet. Click &ldquo;+ Add Before &amp; After Variation&rdquo; below to upload a pair.
+                      </div>
+                    )}
+
+                    {(serviceForm.beforeAfterPairs || []).map((pair, pIdx) => {
+                      const uploadingBefore = uploadingBeforeAfterKey === `${pIdx}-before`;
+                      const uploadingAfter = uploadingBeforeAfterKey === `${pIdx}-after`;
+                      const isComplete = !!(pair.beforeUrl && pair.afterUrl);
+                      return (
+                        <div
+                          key={pair.id || pIdx}
+                          style={{
+                            background: "var(--surface2)",
+                            border: `1px solid ${isComplete ? "rgba(201,168,76,0.45)" : "rgba(255,165,0,0.4)"}`,
+                            borderRadius: 8,
+                            padding: 12,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 10,
+                          }}
+                        >
+                          {/* Header row */}
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <span style={{ background: "var(--accent)", color: "#000", fontSize: 10, fontWeight: 800, padding: "2px 7px", borderRadius: 4 }}>
+                                Variation #{pIdx + 1}
+                              </span>
+                              <span style={{ fontSize: 10, color: isComplete ? "#7ee29b" : "#f5b95f", fontWeight: 600 }}>
+                                {isComplete ? "✓ Ready (2 images)" : "Upload both Before & After images"}
+                              </span>
+                            </div>
+                            <div style={{ display: "flex", gap: 4 }}>
+                              <button
+                                type="button"
+                                onClick={() => moveBeforeAfterPair(pIdx, -1)}
+                                disabled={pIdx === 0}
+                                title="Move up"
+                                style={{ background: "var(--surface3, #2A2620)", border: "1px solid var(--border)", color: "#fff", padding: "3px 8px", borderRadius: 4, fontSize: 10, cursor: pIdx === 0 ? "not-allowed" : "pointer", opacity: pIdx === 0 ? 0.35 : 1 }}
+                              >
+                                ▲
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveBeforeAfterPair(pIdx, 1)}
+                                disabled={pIdx === (serviceForm.beforeAfterPairs || []).length - 1}
+                                title="Move down"
+                                style={{ background: "var(--surface3, #2A2620)", border: "1px solid var(--border)", color: "#fff", padding: "3px 8px", borderRadius: 4, fontSize: 10, cursor: pIdx === (serviceForm.beforeAfterPairs || []).length - 1 ? "not-allowed" : "pointer", opacity: pIdx === (serviceForm.beforeAfterPairs || []).length - 1 ? 0.35 : 1 }}
+                              >
+                                ▼
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeBeforeAfterPair(pIdx)}
+                                title="Remove variation"
+                                style={{ background: "rgba(255,62,108,0.18)", border: "1px solid rgba(255,62,108,0.4)", color: "#ff6b8b", padding: "3px 9px", borderRadius: 4, fontSize: 10, fontWeight: 700, cursor: "pointer" }}
+                              >
+                                ✕ Remove
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Before & After Side-by-Side Uploaders */}
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                            {/* BEFORE IMAGE */}
+                            <div style={{ background: "#14100B", border: "1px solid var(--border)", borderRadius: 6, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                <span style={{ fontSize: 11, fontWeight: 700, color: "#F4EFE6" }}>Before Image (Original)</span>
+                                {pair.beforeUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => updateBeforeAfterField(pIdx, "beforeUrl", "")}
+                                    style={{ background: "none", border: "none", color: "#ff6b8b", fontSize: 10, cursor: "pointer", padding: 0 }}
+                                  >
+                                    Clear
+                                  </button>
+                                )}
+                              </div>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={uploadingBeforeAfterKey !== null}
+                                onChange={(e) => handleBeforeAfterImageUpload(pIdx, "before", e)}
+                                style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 6, borderRadius: 5, fontSize: 11, width: "100%", boxSizing: "border-box" }}
+                              />
+                              {uploadingBefore && (
+                                <span style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600 }}>Uploading Before image...</span>
+                              )}
+                              {pair.beforeUrl ? (
+                                <div style={{ height: 110, borderRadius: 6, overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)", background: "#000" }}>
+                                  <img src={pair.beforeUrl} alt={`Before ${pIdx + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                                </div>
+                              ) : (
+                                <div style={{ height: 110, borderRadius: 6, border: "1px dashed rgba(255,255,255,0.15)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "var(--text2)" }}>
+                                  No Before image
+                                </div>
+                              )}
+                            </div>
+
+                            {/* AFTER IMAGE */}
+                            <div style={{ background: "#14100B", border: "1px solid var(--border)", borderRadius: 6, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--accent)" }}>After Image (Restored / Edited)</span>
+                                {pair.afterUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => updateBeforeAfterField(pIdx, "afterUrl", "")}
+                                    style={{ background: "none", border: "none", color: "#ff6b8b", fontSize: 10, cursor: "pointer", padding: 0 }}
+                                  >
+                                    Clear
+                                  </button>
+                                )}
+                              </div>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={uploadingBeforeAfterKey !== null}
+                                onChange={(e) => handleBeforeAfterImageUpload(pIdx, "after", e)}
+                                style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 6, borderRadius: 5, fontSize: 11, width: "100%", boxSizing: "border-box" }}
+                              />
+                              {uploadingAfter && (
+                                <span style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600 }}>Uploading After image...</span>
+                              )}
+                              {pair.afterUrl ? (
+                                <div style={{ height: 110, borderRadius: 6, overflow: "hidden", border: "1px solid rgba(201,168,76,0.45)", background: "#000" }}>
+                                  <img src={pair.afterUrl} alt={`After ${pIdx + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                                </div>
+                              ) : (
+                                <div style={{ height: 110, borderRadius: 6, border: "1px dashed rgba(201,168,76,0.3)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "var(--text2)" }}>
+                                  No After image
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Title & Short Description */}
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr", gap: 8 }}>
+                            <div>
+                              <label style={{ display: "block", fontSize: 10, color: "var(--text2)", marginBottom: 3 }}>Title (Optional)</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. 1940s Couple Portrait"
+                                value={pair.title || ""}
+                                onChange={(e) => updateBeforeAfterField(pIdx, "title", e.target.value)}
+                                style={{ width: "100%", background: "#14100B", border: "1px solid var(--border)", color: "#fff", padding: 7, borderRadius: 5, fontSize: 12, boxSizing: "border-box" }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ display: "block", fontSize: 10, color: "var(--text2)", marginBottom: 3 }}>Short Description (Optional)</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Scratches removed and colors restored"
+                                value={pair.desc || ""}
+                                onChange={(e) => updateBeforeAfterField(pIdx, "desc", e.target.value)}
+                                style={{ width: "100%", background: "#14100B", border: "1px solid var(--border)", color: "#fff", padding: 7, borderRadius: 5, fontSize: 12, boxSizing: "border-box" }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={addBeforeAfterPair}
+                      style={{ background: "rgba(201,168,76,0.16)", border: "1px dashed var(--accent)", color: "var(--accent)", padding: "10px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: "pointer", alignSelf: "flex-start" }}
+                    >
+                      + Add Before &amp; After Variation
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Main Upper Studio Images & Featured Cover */}
               <div>
                 <label style={{ display: "block", fontSize: 12, color: "var(--accent)", fontWeight: 700, marginBottom: 6 }}>
-                  Service Photos Gallery & Featured Image
+                  Main Upper Images & Featured Cover
                 </label>
 
                 <div style={{ background: "var(--surface2)", border: "1px dashed var(--border)", borderRadius: 8, padding: 14, marginBottom: 12 }}>
@@ -883,11 +1378,11 @@ export default function AdminServicesPage() {
                     )}
                   </div>
                   <span style={{ fontSize: 11, color: "var(--text2)" }}>
-                    You can select multiple photos at once. Click on any photo to set it as the <strong>Featured Cover Image</strong>.
+                    Shown in the <strong>top studio frame section</strong> and as the service card cover. Click any photo to set it as the <strong>Featured Cover Image</strong>.
                   </span>
                 </div>
 
-                {/* Uploaded Gallery Grid */}
+                {/* Uploaded Upper Gallery Grid */}
                 {Array.isArray(serviceForm.images) && serviceForm.images.length > 0 && (
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(90px, 1fr))", gap: 10, marginTop: 10 }}>
                     {serviceForm.images.map((imgUrl, iIdx) => {
@@ -907,7 +1402,7 @@ export default function AdminServicesPage() {
                             background: "#000",
                           }}
                         >
-                          <img src={imgUrl} alt={`Photo ${iIdx + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                          <img src={imgUrl} alt={`Upper Photo ${iIdx + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                           {isFeatured && (
                             <span style={{ position: "absolute", top: 2, left: 2, background: "var(--accent)", color: "#000", fontSize: 8, fontWeight: 800, padding: "2px 4px", borderRadius: 4 }}>
                               FEATURED
@@ -952,120 +1447,211 @@ export default function AdminServicesPage() {
                 )}
               </div>
 
-              {/* Video Upload — one video plays full-width, several become a carousel */}
+              {/* Bottom Carousel Images (Separate Upload from Main Upper Images) */}
               <div style={{ marginTop: 6, background: "rgba(201, 168, 76, 0.05)", border: "1px solid rgba(201, 168, 76, 0.2)", borderRadius: 8, padding: 14 }}>
                 <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, color: "var(--accent)", fontWeight: 700, marginBottom: 4 }}>
-                  <span>Service Showcase Videos (Playable Full-Width)</span>
+                  <span>Bottom Carousel Images (Separate Gallery Upload)</span>
                   <span style={{ fontSize: 10, background: "rgba(201,168,76,0.2)", color: "#dfc38a", padding: "2px 6px", borderRadius: 4, fontWeight: 600 }}>
-                    Recommended: 1920 × 1080 (16:9) or 1080 × 1920 (9:16) MP4
+                    {(serviceForm.bottomCarouselImages || []).length} slide{(serviceForm.bottomCarouselImages || []).length === 1 ? "" : "s"}
                   </span>
                 </label>
 
-                <p style={{ fontSize: 11, color: "var(--text2)", margin: "0 0 10px 0" }}>
-                  Upload MP4/WebM files. Videos are hosted on Cloudinary CDN for instant smooth streaming.
-                  Add <strong>one</strong> video and the service page plays it full-width as before; add <strong>two or more</strong>
-                  {" "}and the page shows them in a carousel, in the order listed below.
+                <p style={{ fontSize: 11, color: "var(--text2)", margin: "0 0 10px 0", lineHeight: 1.5 }}>
+                  Upload dedicated images for the <strong>bottom full-width showcase carousel</strong> on the service inner page.
+                  These are completely separate from the main upper images above. Leave empty to hide the bottom carousel.
                 </p>
 
                 <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 8 }}>
                   <input
                     type="file"
-                    accept="video/mp4,video/webm,video/ogg"
+                    accept="image/*"
                     multiple
-                    disabled={uploadingVideo}
-                    onChange={handleVideoFileChange}
+                    disabled={uploadingBottomImages}
+                    onChange={handleBottomImagesUpload}
                     style={{ background: "var(--surface3, #2A2620)", border: "1px solid var(--border)", color: "#fff", padding: 8, borderRadius: 6, fontSize: 12, flex: 1 }}
                   />
-                  {uploadingVideo && (
+                  {uploadingBottomImages && (
                     <span style={{ fontSize: 12, color: "var(--accent)", fontWeight: 600 }}>
-                      Uploading video...
+                      Uploading...
                     </span>
                   )}
                 </div>
 
-                {/* <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <input
-                    type="text"
-                    placeholder="Or paste video direct link (e.g. /videos/mirror-showcase.mp4 or https://...)"
-                    value={videoUrlInput}
-                    onChange={(e) => setVideoUrlInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        addVideoUrl();
-                      }
-                    }}
-                    style={{ width: "100%", background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 8, borderRadius: 6, fontSize: 12 }}
-                  />
-                  <button
-                    type="button"
-                    onClick={addVideoUrl}
-                    disabled={!videoUrlInput.trim()}
-                    style={{ background: "rgba(201,168,76,0.2)", border: "1px solid var(--accent)", color: "var(--accent)", padding: "8px 14px", borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: videoUrlInput.trim() ? "pointer" : "not-allowed", opacity: videoUrlInput.trim() ? 1 : 0.5, whiteSpace: "nowrap" }}
-                  >
-                    + Add Video
-                  </button>
-                </div> */}
-
-                {/* Added videos — this order is the carousel order */}
-                {Array.isArray(serviceForm.videos) && serviceForm.videos.length > 0 ? (
-                  <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
-                    <span style={{ fontSize: 11, color: "var(--text2)" }}>
-                      {serviceForm.videos.length === 1
-                        ? "1 video — plays full-width on the service page."
-                        : `${serviceForm.videos.length} videos — shown as a carousel in this order.`}
-                    </span>
-
-                    {serviceForm.videos.map((vUrl, vIdx) => (
+                {Array.isArray(serviceForm.bottomCarouselImages) && serviceForm.bottomCarouselImages.length > 0 ? (
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 10, marginTop: 10 }}>
+                    {serviceForm.bottomCarouselImages.map((imgUrl, bIdx) => (
                       <div
-                        key={`${vUrl}-${vIdx}`}
-                        style={{ display: "flex", gap: 10, alignItems: "flex-start", background: "var(--surface2)", border: "1px solid var(--border)", borderRadius: 8, padding: 10 }}
+                        key={`${imgUrl}-${bIdx}`}
+                        style={{
+                          position: "relative",
+                          borderRadius: 8,
+                          overflow: "hidden",
+                          border: "1.5px solid rgba(201,168,76,0.4)",
+                          background: "#000",
+                          display: "flex",
+                          flexDirection: "column",
+                        }}
                       >
-                        <div style={{ position: "relative", width: 150, flexShrink: 0, borderRadius: 6, overflow: "hidden", background: "#000", border: "1px solid rgba(201,168,76,0.35)" }}>
-                          <video src={vUrl} controls preload="metadata" style={{ width: "100%", maxHeight: 90, display: "block" }} />
+                        <div style={{ position: "relative", height: 78 }}>
+                          <img src={imgUrl} alt={`Bottom Slide ${bIdx + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
                           <span style={{ position: "absolute", top: 3, left: 3, background: "var(--accent)", color: "#000", fontSize: 9, fontWeight: 800, padding: "1px 5px", borderRadius: 4 }}>
-                            #{vIdx + 1}
+                            #{bIdx + 1}
                           </span>
+                          <button
+                            type="button"
+                            onClick={() => removeBottomImage(bIdx)}
+                            title="Remove slide"
+                            style={{
+                              position: "absolute",
+                              top: 3,
+                              right: 3,
+                              background: "rgba(255,62,108,0.88)",
+                              color: "#fff",
+                              border: "none",
+                              width: 18,
+                              height: 18,
+                              borderRadius: "50%",
+                              fontSize: 10,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              cursor: "pointer",
+                            }}
+                          >
+                            ×
+                          </button>
                         </div>
-
-                        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-                          <span style={{ fontSize: 11, color: "var(--text2)", wordBreak: "break-all", lineHeight: 1.4 }}>{vUrl}</span>
-                          <div style={{ display: "flex", gap: 6 }}>
-                            <button
-                              type="button"
-                              onClick={() => moveVideo(vIdx, -1)}
-                              disabled={vIdx === 0}
-                              title="Move earlier in the carousel"
-                              style={{ background: "var(--surface3, #2A2620)", border: "1px solid var(--border)", color: "#fff", padding: "4px 10px", borderRadius: 5, fontSize: 11, cursor: vIdx === 0 ? "not-allowed" : "pointer", opacity: vIdx === 0 ? 0.4 : 1 }}
-                            >
-                              ↑ Up
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => moveVideo(vIdx, 1)}
-                              disabled={vIdx === serviceForm.videos.length - 1}
-                              title="Move later in the carousel"
-                              style={{ background: "var(--surface3, #2A2620)", border: "1px solid var(--border)", color: "#fff", padding: "4px 10px", borderRadius: 5, fontSize: 11, cursor: vIdx === serviceForm.videos.length - 1 ? "not-allowed" : "pointer", opacity: vIdx === serviceForm.videos.length - 1 ? 0.4 : 1 }}
-                            >
-                              ↓ Down
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removeVideo(vIdx)}
-                              style={{ background: "rgba(255,62,108,0.2)", border: "1px solid rgba(255,62,108,0.4)", color: "#ff6b8b", padding: "4px 10px", borderRadius: 5, fontSize: 11, cursor: "pointer" }}
-                            >
-                              Remove
-                            </button>
-                          </div>
+                        <div style={{ display: "flex", gap: 4, padding: 4, background: "var(--surface2)", justifyContent: "center" }}>
+                          <button
+                            type="button"
+                            onClick={() => moveBottomImage(bIdx, -1)}
+                            disabled={bIdx === 0}
+                            title="Move left"
+                            style={{ flex: 1, background: "var(--surface3, #2A2620)", border: "1px solid var(--border)", color: "#fff", padding: "2px 0", borderRadius: 4, fontSize: 10, cursor: bIdx === 0 ? "not-allowed" : "pointer", opacity: bIdx === 0 ? 0.35 : 1 }}
+                          >
+                            ←
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveBottomImage(bIdx, 1)}
+                            disabled={bIdx === serviceForm.bottomCarouselImages.length - 1}
+                            title="Move right"
+                            style={{ flex: 1, background: "var(--surface3, #2A2620)", border: "1px solid var(--border)", color: "#fff", padding: "2px 0", borderRadius: 4, fontSize: 10, cursor: bIdx === serviceForm.bottomCarouselImages.length - 1 ? "not-allowed" : "pointer", opacity: bIdx === serviceForm.bottomCarouselImages.length - 1 ? 0.35 : 1 }}
+                          >
+                            →
+                          </button>
                         </div>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <div style={{ marginTop: 12, fontSize: 11, color: "var(--text2)", fontStyle: "italic" }}>
-                    No videos added yet — the video section is hidden on the service page.
+                  <div style={{ marginTop: 8, fontSize: 11, color: "var(--text2)", fontStyle: "italic" }}>
+                    No bottom carousel images uploaded yet — the bottom showcase carousel will be hidden on the service page.
                   </div>
                 )}
+              </div>
+
+              {/* Service Showcase Videos (2 Slots: Video 1 + Optional Video 2 for Carousel) */}
+              <div style={{ marginTop: 6, background: "rgba(201, 168, 76, 0.05)", border: "1px solid rgba(201, 168, 76, 0.2)", borderRadius: 8, padding: 14 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
+                  <label style={{ fontSize: 12, color: "var(--accent)", fontWeight: 700 }}>
+                    Service Showcase Videos (Up to 2 Videos — Carousel)
+                  </label>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    {serviceForm.videos?.[0] && serviceForm.videos?.[1] && (
+                      <button
+                        type="button"
+                        onClick={swapVideoSlots}
+                        style={{ background: "rgba(201,168,76,0.18)", border: "1px solid var(--accent)", color: "var(--accent)", padding: "3px 8px", borderRadius: 4, fontSize: 10, fontWeight: 700, cursor: "pointer" }}
+                      >
+                        ⇄ Swap Order
+                      </button>
+                    )}
+                    <span style={{ fontSize: 10, background: "rgba(201,168,76,0.2)", color: "#dfc38a", padding: "2px 6px", borderRadius: 4, fontWeight: 600 }}>
+                      MP4 / WebM • 16:9 or 9:16
+                    </span>
+                  </div>
+                </div>
+
+                <p style={{ fontSize: 11, color: "var(--text2)", margin: "0 0 12px 0", lineHeight: 1.5 }}>
+                  Upload <strong>Video 1</strong> to show a full-width video on the service page.
+                  Optionally upload <strong>Video 2</strong> to display both videos in an interactive carousel.
+                </p>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  {[
+                    { idx: 0, title: "Video 1 (Primary)", badge: "Slide #1" },
+                    { idx: 1, title: "Video 2 (Optional)", badge: "Slide #2" },
+                  ].map(({ idx, title, badge }) => {
+                    const vUrl = serviceForm.videos?.[idx] || "";
+                    const isUploadingThis = uploadingVideoSlot === idx;
+                    return (
+                      <div
+                        key={idx}
+                        style={{
+                          background: "var(--surface2)",
+                          border: `1px solid ${vUrl ? "rgba(201,168,76,0.45)" : "var(--border)"}`,
+                          borderRadius: 8,
+                          padding: 12,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: "#fff" }}>{title}</span>
+                          <span style={{ fontSize: 10, color: vUrl ? "var(--accent)" : "var(--text2)", fontWeight: 600 }}>
+                            {vUrl ? badge : idx === 1 ? "Optional" : "Empty"}
+                          </span>
+                        </div>
+
+                        <input
+                          type="file"
+                          accept="video/mp4,video/webm,video/ogg"
+                          disabled={uploadingVideoSlot !== null}
+                          onChange={(e) => handleSlotVideoFileChange(idx, e)}
+                          style={{ background: "var(--surface3, #2A2620)", border: "1px solid var(--border)", color: "#fff", padding: 6, borderRadius: 6, fontSize: 11, width: "100%", boxSizing: "border-box" }}
+                        />
+
+                        {isUploadingThis && (
+                          <span style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600 }}>
+                            Uploading Video {idx + 1}...
+                          </span>
+                        )}
+
+                        {vUrl ? (
+                          <>
+                            <div style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "#000", border: "1px solid rgba(201,168,76,0.35)" }}>
+                              <video src={vUrl} controls preload="metadata" style={{ width: "100%", maxHeight: 110, display: "block" }} />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => removeVideoSlot(idx)}
+                              style={{ background: "rgba(255,62,108,0.18)", border: "1px solid rgba(255,62,108,0.4)", color: "#ff6b8b", padding: "5px 10px", borderRadius: 5, fontSize: 11, fontWeight: 600, cursor: "pointer", alignSelf: "flex-start" }}
+                            >
+                              Remove Video {idx + 1}
+                            </button>
+                          </>
+                        ) : (
+                          <div style={{ fontSize: 11, color: "var(--text2)", fontStyle: "italic" }}>
+                            {idx === 0 ? "No primary video uploaded." : "No 2nd video (optional)."}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {(() => {
+                  const count = (serviceForm.videos || []).filter(Boolean).length;
+                  return (
+                    <div style={{ marginTop: 10, fontSize: 11, color: count > 0 ? "var(--accent)" : "var(--text2)", fontStyle: count > 0 ? "normal" : "italic" }}>
+                      {count === 0 && "No videos added yet — the video section is hidden on the service page."}
+                      {count === 1 && "1 video added — plays full-width on the service page. Upload Video 2 (optional) to enable the video carousel."}
+                      {count === 2 && "2 videos added — displayed in an interactive carousel on the service page."}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div>

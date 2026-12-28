@@ -13,6 +13,27 @@ import { useState, useEffect } from "react";
 import { ICON_LIBRARY, isContainerBlock } from "./schema";
 import { resolveValue, blockClassName } from "./styles";
 import { AppSection, APP_SECTION_TYPES } from "./AppSections";
+import ReviewsSection from "../../app/(app)/components/ReviewsSection";
+import { useHomePageContent } from "../cms";
+
+function GoogleReviewsBlock({ block, isEditor }) {
+  const { data: homeCms } = useHomePageContent();
+  const sectionData = block.useGlobalReviews !== false
+    ? (homeCms?.googleReviewsSection || null)
+    : {
+        title: block.title,
+        subtitle: block.subtitle,
+        averageScore: block.averageScore,
+        totalReviewsText: block.totalReviewsText,
+        showSummaryBar: block.showSummaryBar,
+        ctaText: block.ctaText,
+        ctaLink: block.ctaLink,
+        buttonAlign: block.buttonAlign || "center",
+        reviews: block.reviews,
+        isCustomInitialized: true,
+      };
+  return <ReviewsSection data={sectionData} showBackdrop={false} embedded={isEditor} />;
+}
 
 const normalizeIgUrl = (u) => {
   if (!u) return "";
@@ -441,8 +462,9 @@ function StudioLamp({ block, ctx, device }) {
   );
 }
 
-function LightSwitch({ block, ctx }) {
+function LightSwitch({ block, ctx, device }) {
   const on = ctx.lightOn !== false;
+  const isMobile = device === "mobile";
   // Matches the catalog page's studio switch exactly, so a builder page and a
   // coded page show the same control.
   return (
@@ -450,10 +472,10 @@ function LightSwitch({ block, ctx }) {
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: 12,
+        gap: isMobile ? 16 : 12,
         background: "rgba(20, 17, 14, 0.6)",
         border: "1.5px solid rgba(212, 175, 55, 0.25)",
-        padding: "8px 18px",
+        padding: isMobile ? "10px 22px" : "8px 18px",
         borderRadius: 999,
         boxShadow: "0 4px 12px rgba(0,0,0,0.5)",
         transition: "border-color 0.3s ease",
@@ -1158,6 +1180,9 @@ function BlockInner({ block, device, ctx, index }) {
     case "video-reels":
       return <ReelsGallery block={block} device={device} isEditor={isEditor} />;
 
+    case "google-reviews":
+      return <GoogleReviewsBlock block={block} isEditor={isEditor} />;
+
     case "coded-section": {
       // On the real page the section's React lives in ctx.sectionNodes; in the
       // editor there is nothing to mount, so show what it is and where it sits.
@@ -1189,7 +1214,7 @@ function BlockInner({ block, device, ctx, index }) {
       return <StudioLamp block={block} ctx={ctx} device={device} />;
 
     case "light-switch":
-      return <LightSwitch block={block} ctx={ctx} />;
+      return <LightSwitch block={block} ctx={ctx} device={device} />;
 
     // ---- legacy blocks from before the rewrite
     case "row-2col":

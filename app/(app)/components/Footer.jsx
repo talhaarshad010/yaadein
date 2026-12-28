@@ -14,6 +14,37 @@ export default function Footer() {
   const devLinkUrl = navigation?.developerLink || navigation?.studioInfo?.developerLinkUrl || "https://www.linkedin.com/in/talharshad/";
   const copyrightText = navigation?.copyrightText || navigation?.footerBottom?.copyrightText || `© ${new Date().getFullYear()} Yaadein. All rights reserved.`;
   const craftedText = navigation?.footerBottom?.craftedText || "Crafted with ♥ for timeless memories.";
+  const exploreTitle = navigation?.exploreTitle || "Explore";
+  const policyTitle = navigation?.policyTitle || "Policies";
+  const studioTitle = navigation?.studioTitle || "Studio Info & Social";
+
+  const toLinks = (raw, fallback) => {
+    if (navigation?.linksCustomized) {
+      const list = raw ? (Array.isArray(raw) ? raw : Object.values(raw)) : [];
+      return list.filter((l) => l && String(l.label || "").trim());
+    }
+    const list = raw ? (Array.isArray(raw) ? raw : Object.values(raw)) : [];
+    return list.length > 0 ? list.filter((l) => l && String(l.label || "").trim()) : fallback;
+  };
+
+  const exploreLinks = toLinks(navigation?.exploreLinks, [
+    { label: "Home", url: "/" },
+    { label: "Catalog", url: "/catalog" },
+    { label: "Services", url: "/services" },
+    { label: "Contact", url: "/contact" },
+  ]);
+
+  const policyLinks = toLinks(navigation?.policyLinks, [
+    { label: "Terms & Conditions", url: "/terms-and-conditions" },
+    { label: "Refund Policy", url: "/refund-policy" },
+    { label: "Privacy Policy", url: "/privacy-policy" },
+  ]);
+
+  const socialLinks = toLinks(navigation?.socialLinks, [
+    { label: "Instagram: @yaadein.pk", url: "https://www.instagram.com/yaadein.pk/", openInNewTab: true },
+    { label: "Facebook: yaadein.pk", url: "https://www.facebook.com/yaadein.pk", openInNewTab: true },
+    { label: "TikTok: @yaadein.pk.official", url: "https://www.tiktok.com/@yaadein.pk.official", openInNewTab: true },
+  ]);
 
 
   return (
@@ -119,36 +150,59 @@ export default function Footer() {
         </div>
 
         <div>
-          <h4 className="footer-title">Explore</h4>
+          <h4 className="footer-title">{exploreTitle}</h4>
           <div className="footer-links">
-            <a href="/" className="footer-link">Home</a>
-            <a href="/catalog" className="footer-link">Catalog</a>
-            <a href="/services" className="footer-link">Services</a>
-            <a href="/contact" className="footer-link">Contact</a>
+            {exploreLinks.map((lnk, idx) => (
+              <a
+                key={lnk.id || idx}
+                href={lnk.url || "#"}
+                {...(lnk.openInNewTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                className="footer-link"
+              >
+                {lnk.label}
+              </a>
+            ))}
           </div>
         </div>
 
         <div>
-          <h4 className="footer-title">Policies</h4>
+          <h4 className="footer-title">{policyTitle}</h4>
           <div className="footer-links">
-            <a href="/terms-and-conditions" className="footer-link">Terms & Conditions</a>
-            <a href="/refund-policy" className="footer-link">Refund Policy</a>
-            <a href="/privacy-policy" className="footer-link">Privacy Policy</a>
+            {policyLinks.map((lnk, idx) => (
+              <a
+                key={lnk.id || idx}
+                href={lnk.url || "#"}
+                {...(lnk.openInNewTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                className="footer-link"
+              >
+                {lnk.label}
+              </a>
+            ))}
           </div>
         </div>
 
         <div>
-          <h4 className="footer-title">Studio Info & Social</h4>
+          <h4 className="footer-title">{studioTitle}</h4>
           <div className="footer-links">
             <span className="footer-link" style={{ cursor: "default" }}>{workingHours}</span>
             <span className="footer-link" style={{ cursor: "default" }}>
               {supportEmail.includes(":") ? supportEmail : `Support: ${supportEmail}`}
             </span>
             <span className="footer-link" style={{ cursor: "default" }}>{locationText}</span>
-            <a href="https://www.instagram.com/yaadein.pk/" target="_blank" rel="noopener noreferrer" className="footer-link">Instagram: @yaadein.pk</a>
-            <a href="https://www.facebook.com/yaadein.pk" target="_blank" rel="noopener noreferrer" className="footer-link">Facebook: yaadein.pk</a>
-            <a href="https://www.tiktok.com/@yaadein.pk.official" target="_blank" rel="noopener noreferrer" className="footer-link">TikTok: @yaadein.pk.official</a>
-            <a href={devLinkUrl} target="_blank" rel="noopener noreferrer" className="footer-link">{devLinkText}</a>
+            {socialLinks.map((lnk, idx) => (
+              <a
+                key={lnk.id || idx}
+                href={lnk.url || "#"}
+                target={lnk.openInNewTab !== false ? "_blank" : undefined}
+                rel={lnk.openInNewTab !== false ? "noopener noreferrer" : undefined}
+                className="footer-link"
+              >
+                {lnk.label}
+              </a>
+            ))}
+            {devLinkUrl && (
+              <a href={devLinkUrl} target="_blank" rel="noopener noreferrer" className="footer-link">{devLinkText}</a>
+            )}
           </div>
         </div>
       </div>

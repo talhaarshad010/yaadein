@@ -384,6 +384,27 @@ function resolveSizeOptions(service, basePrice) {
   }));
 }
 
+const toUrlList = (val) => {
+  if (!val) return [];
+  const arr = Array.isArray(val) ? val : Object.values(val);
+  return arr.filter((u) => typeof u === "string" && u.trim() !== "");
+};
+
+const normalizeBeforeAfterPairs = (val) => {
+  if (!val) return [];
+  const arr = Array.isArray(val) ? val : Object.values(val);
+  return arr
+    .filter((p) => p && typeof p === "object")
+    .map((p, i) => ({
+      id: p.id || `ba_${i}`,
+      title: String(p.title || ""),
+      desc: String(p.desc || ""),
+      beforeUrl: String(p.beforeUrl || p.before || "").trim(),
+      afterUrl: String(p.afterUrl || p.after || "").trim(),
+    }))
+    .filter((p) => p.beforeUrl && p.afterUrl);
+};
+
 export default function ServiceDetailPage({ params }) {
   const resolvedParams = use(params);
   const rawSlug = resolvedParams?.slug || "";
@@ -423,9 +444,15 @@ export default function ServiceDetailPage({ params }) {
 
   const fallbackService = SERVICES_DATA[slug] || null;
 
-  const rawImages = Array.isArray(cmsService?.images) && cmsService.images.length > 0
-    ? cmsService.images
-    : (cmsService?.imageUrl ? [cmsService.imageUrl] : (fallbackService?.image ? [fallbackService.image] : ["/images/bespoke_framing.png"]));
+  const rawImages = (() => {
+    const list = toUrlList(cmsService?.images);
+    if (list.length > 0) return list;
+    if (cmsService?.imageUrl) return [cmsService.imageUrl];
+    if (fallbackService?.image) return [fallbackService.image];
+    return ["/images/bespoke_framing.png"];
+  })();
+
+  const bottomCarouselImages = toUrlList(cmsService?.bottomCarouselImages);
 
   const featuredImg = cmsService?.featuredImage || cmsService?.imageUrl || fallbackService?.image || rawImages[0] || "/images/bespoke_framing.png";
 
@@ -434,12 +461,22 @@ export default function ServiceDetailPage({ params }) {
     ? [featuredImg, ...rawImages.filter(img => img !== featuredImg)]
     : [featuredImg, ...rawImages];
 
+  const isBeforeAfterService = slug === "photo-restoration" || slug === "photo-editing";
+  const resolvedBeforeAfterPairs = (() => {
+    if (!isBeforeAfterService) return [];
+    const saved = normalizeBeforeAfterPairs(cmsService?.beforeAfterPairs);
+    if (cmsService?.beforeAfterCustomized) return saved;
+    if (saved.length > 0) return saved;
+    return normalizeBeforeAfterPairs(fallbackService?.previews);
+  })();
+
   const service = (cmsService || fallbackService) ? {
     title: cmsService?.title || fallbackService?.title || (slug ? slug.replace(/-/g, ' ').toUpperCase() : "CUSTOM SERVICE"),
     tagline: cmsService?.tagline || fallbackService?.tagline || "Custom Bespoke Service",
     desc: cmsService?.shortDesc || cmsService?.detailedText || fallbackService?.desc || "Handcrafted custom framing service designed to your exact specifications.",
     image: featuredImg,
     images: serviceImages,
+    bottomCarouselImages,
     priceInfo: cmsService?.priceInfo ? (cmsService.priceInfo.includes("Rs.") ? cmsService.priceInfo : `Starting from Rs. ${cmsService.priceInfo}`) : (fallbackService?.priceInfo || "Starting from Rs. 2,500"),
     features: (cmsService?.features && cmsService.features.length > 0)
       ? cmsService.features.map(f => typeof f === 'string' ? f : (f.featureText || f))
@@ -452,16 +489,22 @@ export default function ServiceDetailPage({ params }) {
     ctaText: cmsService?.ctaText || fallbackService?.ctaText || "Order Service",
     ctaLink: cmsService?.ctaLink || fallbackService?.ctaLink || "/contact",
     videoUrl: cmsService?.videoUrl || fallbackService?.videoUrl || "",
-    // Newer services store an ordered videos array; older ones a single videoUrl.
+    // Up to 2 showcase videos (Video 1 + optional Video 2 for carousel).
     videos: (() => {
-      const list = (Array.isArray(cmsService?.videos) ? cmsService.videos : []).filter(Boolean);
-      if (list.length > 0) return list;
-      const single = cmsService?.videoUrl || fallbackService?.videoUrl || "";
-      return single ? [single] : [];
+      const combined = [...toUrlList(cmsService?.videos)];
+      const v1 = cmsService?.videoUrl || fallbackService?.videoUrl || "";
+      const v2 = cmsService?.videoUrl2 || "";
+      if (v1 && !combined.includes(v1)) combined.unshift(v1);
+      if (v2 && !combined.includes(v2)) combined.push(v2);
+      return combined.slice(0, 2);
     })(),
     orientation: cmsService?.orientation || (slug === "nikkahnama-framing" || slug === "instagram-mirror-selfie" ? "portrait" : "landscape"),
     enableUploadPhoto: cmsService?.enableUploadPhoto !== undefined ? cmsService.enableUploadPhoto : (slug !== "instagram-mirror-selfie"),
     enableChooseFrame: cmsService?.enableChooseFrame !== undefined ? cmsService.enableChooseFrame : (slug !== "photo-editing" && slug !== "instagram-mirror-selfie"),
+    chooseFrameRequired:
+      cmsService?.chooseFrameRequired !== undefined
+        ? !!cmsService.chooseFrameRequired
+        : ((cmsService?.enableChooseFrame !== undefined ? cmsService.enableChooseFrame : (slug !== "photo-editing" && slug !== "instagram-mirror-selfie")) && slug !== "photo-restoration"),
     enableSelectSize: cmsService?.enableSelectSize !== undefined ? cmsService.enableSelectSize : true,
     // Admin-defined dropdown options; absent means fall back to the built-in list.
     sizeOptions: Array.isArray(cmsService?.sizeOptions) ? cmsService.sizeOptions : null,
@@ -470,6 +513,7 @@ export default function ServiceDetailPage({ params }) {
     gallery: fallbackService?.gallery || [
       { img: featuredImg, caption: "Custom Service Showcase" }
     ],
+    beforeAfterPairs: resolvedBeforeAfterPairs,
     previews: fallbackService?.previews,
     colorPreviews: fallbackService?.colorPreviews,
   } : null;
@@ -498,10 +542,11 @@ export default function ServiceDetailPage({ params }) {
   const [lightOn, setLightOn] = useState(true);
   const [isDescExpanded, setIsDescExpanded] = useState(false);
 
-  // Frame selection (optional)
+  // Frame selection (required or optional per admin setting)
   const [frames, setFrames] = useState([]);
   const [selectedCustomFrame, setSelectedCustomFrame] = useState(null);
   const [frameModalOpen, setFrameModalOpen] = useState(false);
+  const [framePrompt, setFramePrompt] = useState(false);
 
   // Custom photo upload
   const [userUploadedImage, setUserUploadedImage] = useState(null);
@@ -696,12 +741,8 @@ export default function ServiceDetailPage({ params }) {
 
   const stepImageSlide = (dir) => {
     if (!service) return;
-    if (slug === "photo-restoration" || slug === "photo-editing") {
-      const items = slug === "photo-restoration"
-        ? (service.colorPreviews || []).slice(0, 3)
-        : (service.previews || []).slice(0, 3);
-      const count = items.length;
-      if (count < 1) return;
+    if (isBeforeAfterService && service.beforeAfterPairs.length > 0) {
+      const count = service.beforeAfterPairs.length;
       setActiveSlide((prev) => (prev + dir + count) % count);
       return;
     }
@@ -718,12 +759,12 @@ export default function ServiceDetailPage({ params }) {
   // catalogue is unavailable they fall back to swiping the photos as before.
   const framesCyclable = isFramedService && frameVariants.length > 1;
   const photosCyclable =
-    (slug === "photo-restoration" || slug === "photo-editing") ||
+    (isBeforeAfterService && (service?.beforeAfterPairs?.length || 0) > 1) ||
     (service?.enableMultipleImages !== false && Array.isArray(service?.images) && service.images.length > 1);
 
-  // Re-seed the wall slider whenever the service's photo list changes.
+  // Re-seed the bottom wall carousel exclusively from the separate bottomCarouselImages upload.
   useEffect(() => {
-    const imgs = (service?.images || []).filter(Boolean);
+    const imgs = (service?.bottomCarouselImages || []).filter(Boolean);
     if (imgs.length === 0) {
       setWallSlides([]);
       return;
@@ -736,7 +777,7 @@ export default function ServiceDetailPage({ params }) {
         imageUrl: img,
       }))
     );
-  }, [service?.images?.join("|"), service?.title, service?.tagline]);
+  }, [service?.bottomCarouselImages?.join("|"), service?.title, service?.tagline]);
 
   const nextWallSlide = () => setWallSlides((prev) => (prev.length < 2 ? prev : [...prev.slice(1), prev[0]]));
   const prevWallSlide = () => setWallSlides((prev) => (prev.length < 2 ? prev : [prev[prev.length - 1], ...prev.slice(0, -1)]));
@@ -775,6 +816,7 @@ export default function ServiceDetailPage({ params }) {
   const handleSelectFrame = (frame) => {
     setSelectedCustomFrame(frame);
     setDisplayFrameId(frame.id);
+    setFramePrompt(false);
     setFrameModalOpen(false);
   };
 
@@ -783,6 +825,11 @@ export default function ServiceDetailPage({ params }) {
     setDisplayFrameId("__default__");
     setFrameModalOpen(false);
   };
+
+  const isFrameRequiredNow =
+    service?.enableChooseFrame !== false &&
+    !!service?.chooseFrameRequired &&
+    sizeObj?.kind !== "digital";
 
   // ----- Custom-size quote request -----
   // A custom size has no price, so instead of going to the cart it is sent to
@@ -795,10 +842,15 @@ export default function ServiceDetailPage({ params }) {
     Number(customWidth) > 0 && Number(customHeight) > 0;
 
   const openQuoteModal = () => {
+    if (isFrameRequiredNow && !selectedCustomFrame) {
+      setFramePrompt(true);
+      return;
+    }
     if (isCustomSize && !hasCustomDimensions) {
       setDimensionPrompt(true);
       return;
     }
+    setFramePrompt(false);
     setDimensionPrompt(false);
     setQuoteError("");
     setQuoteRef("");
@@ -885,6 +937,11 @@ export default function ServiceDetailPage({ params }) {
   // ----- Add to Cart -----
   const handleAddToCart = async () => {
     if (!service) return;
+    if (isFrameRequiredNow && !selectedCustomFrame) {
+      setFramePrompt(true);
+      return;
+    }
+    setFramePrompt(false);
 
     let finalImage = currentPhoto;
     if (userUploadedImage) {
@@ -939,9 +996,13 @@ export default function ServiceDetailPage({ params }) {
     ? Math.min(activeVideo, serviceVideos.length - 1)
     : 0;
 
-  const knownVideoDims = serviceVideos.map((_, i) => videoDimsMap[i]).filter(Boolean);
+  useEffect(() => {
+    setActiveVideo(0);
+  }, [slug]);
+
+  const knownVideoDims = serviceVideos.map((src) => videoDimsMap[src]).filter(Boolean);
   const allVideoDimsKnown = serviceVideos.length > 0 && knownVideoDims.length === serviceVideos.length;
-  const firstVideoDims = videoDimsMap[0];
+  const firstVideoDims = serviceVideos[0] ? videoDimsMap[serviceVideos[0]] : null;
   const isPortraitVideo = !!firstVideoDims && firstVideoDims.h > firstVideoDims.w;
   const narrowestVideoWidth = allVideoDimsKnown
     ? Math.min(...knownVideoDims.map((d) => d.w))
@@ -2453,7 +2514,7 @@ export default function ServiceDetailPage({ params }) {
           aspect-ratio: 2 / 3 !important;
           max-width: 320px !important;
           width: 100% !important;
-          margin: 30px auto !important;
+          margin: 30px auto 0 !important;
         }
         .exquisite-wood-frame.service-orientation-portrait .exquisite-inner-photo img {
           position: absolute !important;
@@ -2471,7 +2532,7 @@ export default function ServiceDetailPage({ params }) {
           aspect-ratio: 3 / 2 !important;
           max-width: 480px !important;
           width: 100% !important;
-          margin: 30px auto !important;
+          margin: 30px auto 0 !important;
         }
         .exquisite-wood-frame.service-orientation-landscape .exquisite-inner-photo img {
           position: absolute !important;
@@ -2734,7 +2795,8 @@ export default function ServiceDetailPage({ params }) {
           display: none;
         }
 
-        .wall-slider-item:nth-of-type(2) .wall-slider-content {
+        .wall-slider-item:nth-of-type(2) .wall-slider-content,
+        .wall-slider-item:only-child .wall-slider-content {
           display: block;
           animation: showWallContent 0.75s ease-in-out 0.3s forwards;
         }
@@ -2881,14 +2943,12 @@ export default function ServiceDetailPage({ params }) {
 
         /* Frame variation caption under the studio stage */
         .frame-variant-caption {
-          position: absolute;
-          left: 50%;
-          bottom: -6px;
-          transform: translateX(-50%);
-          display: flex;
+          position: relative;
+          margin-top: 24px;
+          display: inline-flex;
           align-items: center;
           gap: 8px;
-          padding: 5px 14px;
+          padding: 6px 16px;
           border-radius: 30px;
           background: rgba(28, 15, 7, 0.85);
           border: 1px solid rgba(223, 195, 138, 0.45);
@@ -3121,55 +3181,55 @@ export default function ServiceDetailPage({ params }) {
 
                   {/* Photo opening */}
                   <div className="exquisite-inner-photo">
-                    {(slug === "photo-restoration" || slug === "photo-editing") && !userUploadedImage ? (
+                    {isBeforeAfterService && service.beforeAfterPairs.length > 0 && !userUploadedImage ? (
                       <div className="restoration-swiper-container">
                         {(() => {
-                          const items = slug === "photo-restoration"
-                            ? (service.colorPreviews || []).slice(0, 3)
-                            : (service.previews || []).slice(0, 3);
-                          return items.map((item, idx) => (
-                            <div
-                              key={idx}
-                              className={`restoration-slide ${idx === activeSlide ? "active" : ""}`}
-                            >
-                              <BeforeAfterSlider
-                                before={slug === "photo-restoration" ? item.bw : item.before}
-                                after={slug === "photo-restoration" ? item.color : item.after}
-                                labelBefore={slug === "photo-restoration" ? "B&W" : "Before"}
-                                labelAfter={slug === "photo-restoration" ? "Color" : "After"}
-                                style={{
-                                  width: "100%",
-                                  height: "100%",
-                                  aspectRatio: "auto",
-                                  border: "none",
-                                  borderRadius: "0",
-                                  boxShadow: "none"
-                                }}
-                              />
-                            </div>
-                          ));
-                        })()}
+                          const items = service.beforeAfterPairs;
+                          const safeSlide = Math.min(activeSlide, items.length - 1);
+                          return (
+                            <>
+                              {items.map((item, idx) => (
+                                <div
+                                  key={item.id || idx}
+                                  className={`restoration-slide ${idx === safeSlide ? "active" : ""}`}
+                                >
+                                  <BeforeAfterSlider
+                                    before={item.beforeUrl}
+                                    after={item.afterUrl}
+                                    labelBefore="Before"
+                                    labelAfter="After"
+                                    style={{
+                                      width: "100%",
+                                      height: "100%",
+                                      aspectRatio: "auto",
+                                      border: "none",
+                                      borderRadius: "0",
+                                      boxShadow: "none"
+                                    }}
+                                  />
+                                </div>
+                              ))}
 
-                        {/* Pagination indicators */}
-                        <div className="swiper-pagination">
-                          {(() => {
-                            const items = slug === "photo-restoration"
-                              ? (service.colorPreviews || []).slice(0, 3)
-                              : (service.previews || []).slice(0, 3);
-                            return items.map((_, idx) => (
-                              <button
-                                key={idx}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setActiveSlide(idx);
-                                }}
-                                className={`swiper-dot ${idx === activeSlide ? "active" : ""}`}
-                                aria-label={`Go to slide ${idx + 1}`}
-                              />
-                            ));
-                          })()}
-                        </div>
+                              {/* Pagination indicators */}
+                              {items.length > 1 && (
+                                <div className="swiper-pagination">
+                                  {items.map((item, idx) => (
+                                    <button
+                                      key={item.id || idx}
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setActiveSlide(idx);
+                                      }}
+                                      className={`swiper-dot ${idx === safeSlide ? "active" : ""}`}
+                                      aria-label={`Go to slide ${idx + 1}`}
+                                    />
+                                  ))}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                     ) : service.enableMultipleImages !== false && Array.isArray(service.images) && service.images.length > 1 && !userUploadedImage ? (
                       <div className="restoration-swiper-container">
@@ -3243,15 +3303,15 @@ export default function ServiceDetailPage({ params }) {
                     </button>
                   </>
                 )}
-
-                {/* Which frame the photo is currently sitting in */}
-                {framesCyclable && (
-                  <span className="frame-variant-caption">
-                    {displayFrame.name}
-                    <span className="fv-count">{displayFrameIndex + 1} / {frameVariants.length}</span>
-                  </span>
-                )}
               </div>
+
+              {/* Which frame the photo is currently sitting in */}
+              {framesCyclable && (
+                <span className="frame-variant-caption">
+                  {displayFrame.name}
+                  <span className="fv-count">{displayFrameIndex + 1} / {frameVariants.length}</span>
+                </span>
+              )}
             </div>
           </div>
 
@@ -3430,13 +3490,21 @@ export default function ServiceDetailPage({ params }) {
                 </div>
               )}
 
-              {/* Choose Frame (Conditionally enabled by admin) */}
+              {/* Choose Frame (Conditionally enabled by admin — Required or Optional) */}
               {service.enableChooseFrame !== false && (
                 <div className="config-section">
-                  <span className="config-label">Choose Frame</span>
+                  <span className="config-label">
+                    Choose Frame{" "}
+                    {isFrameRequiredNow ? (
+                      <em style={{ color: "#8b1e1e", fontStyle: "normal", fontWeight: 700 }}>* (Required)</em>
+                    ) : (
+                      <span style={{ opacity: 0.7, fontWeight: 400 }}>(Optional)</span>
+                    )}
+                  </span>
                   <button
                     className={`choose-frame-btn ${selectedCustomFrame ? "has-frame" : ""}`}
-                    onClick={() => setFrameModalOpen(true)}
+                    onClick={() => { setFramePrompt(false); setFrameModalOpen(true); }}
+                    style={framePrompt && !selectedCustomFrame ? { borderColor: "#8b1e1e", boxShadow: "0 0 0 1px rgba(139, 30, 30, 0.35)" } : undefined}
                   >
                     <span>
                       {selectedCustomFrame ? selectedCustomFrame.name : "Browse Frames"}
@@ -3447,6 +3515,21 @@ export default function ServiceDetailPage({ params }) {
                         : "›"}
                     </span>
                   </button>
+                  {framePrompt && !selectedCustomFrame && (
+                    <p
+                      role="alert"
+                      style={{
+                        margin: "6px 0 0",
+                        fontFamily: "var(--font-typewriter)",
+                        fontSize: "11px",
+                        lineHeight: 1.45,
+                        color: "#8b1e1e",
+                        fontWeight: 700,
+                      }}
+                    >
+                      Please choose a frame before adding to cart.
+                    </p>
+                  )}
                   {selectedCustomFrame && (
                     <button className="clear-frame-link" onClick={clearSelectedFrame}>
                       Remove Selected Frame
@@ -3496,22 +3579,22 @@ export default function ServiceDetailPage({ params }) {
         </div>
       </section>
 
-      {/* INTERACTIVE BLACK & WHITE / COLOR PREVIEWS */}
-      {service.colorPreviews && (
+      {/* INTERACTIVE BEFORE & AFTER PREVIEWS (Dynamic admin-managed image pairs) */}
+      {isBeforeAfterService && service.beforeAfterPairs.length > 0 && (
         <section className="services-section">
           <div className="services-container">
             <div className="service-gallery-section">
-              <h3 className="gallery-title">Interactive Black & White to Color Previews</h3>
+              <h3 className="gallery-title">Interactive Before &amp; After Previews</h3>
               <p style={{ color: "var(--text2)", marginBottom: "32px", fontSize: "14px", fontFamily: "var(--font-serif)", lineHeight: "1.6" }}>
-                Drag the slider handle to the right to reveal the colorized version (Left) compared with the original black & white photo (Right).
+                Drag the slider handle to compare the original photo (Before) with the {slug === "photo-restoration" ? "restored" : "professionally edited"} version (After).
               </p>
               <div className="previews-grid" style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
                 gap: "32px"
               }}>
-                {service.colorPreviews.map((item, idx) => (
-                  <div key={idx} className="preview-card" style={{
+                {service.beforeAfterPairs.map((item, idx) => (
+                  <div key={item.id || idx} className="preview-card" style={{
                     background: "var(--surface2)",
                     borderRadius: "var(--radius)",
                     border: "1.5px solid var(--border)",
@@ -3521,49 +3604,22 @@ export default function ServiceDetailPage({ params }) {
                     gap: "16px",
                     boxShadow: "0 8px 20px rgba(0,0,0,0.4)"
                   }}>
-                    <BeforeAfterSlider before={item.bw} after={item.color} labelBefore="B&W" labelAfter="Color" />
-                    <div className="preview-info" style={{ textAlign: "left" }}>
-                      <h4 className="preview-title" style={{ fontFamily: "var(--font-display)", color: "var(--accent)", fontSize: "16px", marginBottom: "4px", fontWeight: "600" }}>{item.title}</h4>
-                      <p className="preview-desc" style={{ fontSize: "13px", color: "var(--text2)", lineHeight: "1.4", fontFamily: "var(--font-serif)" }}>{item.desc}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* INTERACTIVE BEFORE & AFTER PREVIEWS (Photo Editing) */}
-      {service.previews && slug === "photo-editing" && (
-        <section className="services-section">
-          <div className="services-container">
-            <div className="service-gallery-section">
-              <h3 className="gallery-title">Interactive Before & After Previews</h3>
-              <p style={{ color: "var(--text2)", marginBottom: "32px", fontSize: "14px", fontFamily: "var(--font-serif)", lineHeight: "1.6" }}>
-                Drag the slider handle to compare the original photo (Before) with the professionally edited version (After).
-              </p>
-              <div className="previews-grid" style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
-                gap: "32px"
-              }}>
-                {service.previews.map((item, idx) => (
-                  <div key={idx} className="preview-card" style={{
-                    background: "var(--surface2)",
-                    borderRadius: "var(--radius)",
-                    border: "1.5px solid var(--border)",
-                    padding: "16px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "16px",
-                    boxShadow: "0 8px 20px rgba(0,0,0,0.4)"
-                  }}>
-                    <BeforeAfterSlider before={item.before} after={item.after} labelBefore="Before" labelAfter="After" />
-                    <div className="preview-info" style={{ textAlign: "left" }}>
-                      <h4 className="preview-title" style={{ fontFamily: "var(--font-display)", color: "var(--accent)", fontSize: "16px", marginBottom: "4px", fontWeight: "600" }}>{item.title}</h4>
-                      <p className="preview-desc" style={{ fontSize: "13px", color: "var(--text2)", lineHeight: "1.4", fontFamily: "var(--font-serif)" }}>{item.desc}</p>
-                    </div>
+                    <BeforeAfterSlider
+                      before={item.beforeUrl}
+                      after={item.afterUrl}
+                      labelBefore="Before"
+                      labelAfter="After"
+                    />
+                    {(item.title || item.desc) && (
+                      <div className="preview-info" style={{ textAlign: "left" }}>
+                        {item.title && (
+                          <h4 className="preview-title" style={{ fontFamily: "var(--font-display)", color: "var(--accent)", fontSize: "16px", marginBottom: "4px", fontWeight: "600" }}>{item.title}</h4>
+                        )}
+                        {item.desc && (
+                          <p className="preview-desc" style={{ fontSize: "13px", color: "var(--text2)", lineHeight: "1.4", fontFamily: "var(--font-serif)" }}>{item.desc}</p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -3676,7 +3732,7 @@ export default function ServiceDetailPage({ params }) {
                       const v = e.currentTarget;
                       if (v.videoWidth && v.videoHeight) {
                         setVideoDimsMap((prev) => (
-                          prev[idx] ? prev : { ...prev, [idx]: { w: v.videoWidth, h: v.videoHeight } }
+                          prev[videoSrc] ? prev : { ...prev, [videoSrc]: { w: v.videoWidth, h: v.videoHeight } }
                         ));
                       }
                     }}

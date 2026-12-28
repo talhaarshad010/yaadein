@@ -3771,6 +3771,8 @@ import { ref, onValue, push, set } from "firebase/database";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import CardDescription from "./components/CardDescription";
+import ReviewsSection from "./components/ReviewsSection";
+import SectionButtons, { normalizeButtons } from "./components/SectionButtons";
 import { useHomePageContent } from "../lib/cms";
 import { SectionLayoutRenderer } from "@/lib/pageBuilder/sectionLayout";
 import FrameLoader from "./components/FrameLoader";
@@ -3928,15 +3930,36 @@ function ReelVideoCard({ reel }) {
 export default function HomePage() {
   const { data: homeCms } = useHomePageContent();
   const heroVideoRef = useRef(null);
+  const heroAudioRef = useRef(null);
 
   const [isMuted, setIsMuted] = useState(true);
 
+  const heroAudioSrc = (homeCms?.hero?.backgroundAudioUrl || "").trim();
+
   const toggleMute = () => {
-    if (heroVideoRef.current) {
-      heroVideoRef.current.muted = !isMuted;
-      setIsMuted(!isMuted);
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+    if (heroAudioSrc && heroAudioRef.current) {
+      // Custom background audio overrides the video's native track
+      if (heroVideoRef.current) heroVideoRef.current.muted = true;
+      heroAudioRef.current.muted = nextMuted;
+      if (!nextMuted) {
+        const p = heroAudioRef.current.play();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      }
+    } else if (heroVideoRef.current) {
+      heroVideoRef.current.muted = nextMuted;
     }
   };
+
+  useEffect(() => {
+    if (!heroAudioSrc || !heroAudioRef.current) return;
+    heroAudioRef.current.muted = isMuted;
+    if (!isMuted) {
+      const p = heroAudioRef.current.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    }
+  }, [heroAudioSrc, isMuted]);
 
   const heroVideoSrc = homeCms?.hero?.backgroundVideo?.url || (homeCms?.hero?.backgroundVideoUrl && homeCms.hero.backgroundVideoUrl.trim() !== "" ? homeCms.hero.backgroundVideoUrl : "/videos/yaadein.mp4");
 
@@ -3971,10 +3994,8 @@ export default function HomePage() {
   const [lightOn, setLightOn] = useState(true);
   const [servicesLightOn, setServicesLightOn] = useState(true);
   const [currentSlide, setCurrentSlide] = useState(0);
-  const [currentReviewSlide, setCurrentReviewSlide] = useState(0);
   const [currentSocialSlide, setCurrentSocialSlide] = useState(0);
   const [mobileCuratedIndex, setMobileCuratedIndex] = useState(0);
-  const [mobileReviewIndex, setMobileReviewIndex] = useState(0);
   const [mobileSocialIndex, setMobileSocialIndex] = useState(0);
 
   const [googleReviewUrl, setGoogleReviewUrl] = useState("https://g.page/r/yaadein-art-studio/review");
@@ -4017,23 +4038,6 @@ export default function HomePage() {
     socialTouchStartX.current = 0;
     socialTouchEndX.current = 0;
   };
-
-  // Auto-play: reviews carousel now moves left -> right (decrementing index
-  // instead of incrementing) so new cards slide in from the left.
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentReviewSlide((prev) => (prev - 1 + 2) % 2);
-    }, 7000);
-    return () => clearInterval(timer);
-  }, []);
-
-  // Auto-play: mobile reviews carousel (moves forward 0 -> 5)
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setMobileReviewIndex((prev) => (prev + 1) % 6);
-    }, 7000);
-    return () => clearInterval(timer);
-  }, []);
 
   // Auto-play: social feed carousel, same left -> right direction.
   useEffect(() => {
@@ -4388,17 +4392,28 @@ export default function HomePage() {
           src={homeCms?.hero?.backgroundVideo?.url || (homeCms?.hero?.backgroundVideoUrl && homeCms.hero.backgroundVideoUrl.trim() !== "" ? homeCms.hero.backgroundVideoUrl : "/videos/yaadein.mp4")}
           autoPlay
           loop
-          muted={isMuted}
+          muted={heroAudioSrc ? true : isMuted}
           playsInline
           className="hero-video-bg"
         />
+
+        {heroAudioSrc && (
+          <audio
+            ref={heroAudioRef}
+            key={heroAudioSrc}
+            src={heroAudioSrc}
+            loop
+            muted={isMuted}
+            preload="auto"
+          />
+        )}
 
         <div className="hero-video-overlay" />
 
         <button
           className="hero-volume-btn"
           onClick={toggleMute}
-          aria-label={isMuted ? "Unmute video sound" : "Mute video sound"}
+          aria-label={isMuted ? "Unmute sound" : "Mute sound"}
           title={isMuted ? "Unmute Sound" : "Mute Sound"}
         >
           {isMuted ? (
@@ -4424,6 +4439,11 @@ export default function HomePage() {
           <p className="hero-fullscreen-desc">
             {homeCms?.hero?.subtitle || "Experience bespoke picture framing handcrafted for your specific style. Customize details in real-time, and let our master artisans deliver it ready to hang."}
           </p>
+          <SectionButtons
+            buttons={normalizeButtons(homeCms?.hero?.buttons)}
+            align={homeCms?.hero?.buttonAlign || "center"}
+            marginTop={24}
+          />
         </div>
 
       </section>
@@ -4529,6 +4549,13 @@ export default function HomePage() {
             <p className="section-desc">
               {homeCms?.featuredProducts?.subtitle || "Choose from our bespoke frame profiles. Select a style to launch it instantly in our interactive studio builder."}
             </p>
+            {(homeCms?.featuredProducts?.buttonPlacement === "top") && (
+              <SectionButtons
+                buttons={normalizeButtons(homeCms?.featuredProducts?.buttons)}
+                align={homeCms?.featuredProducts?.buttonAlign || "center"}
+                marginTop={20}
+              />
+            )}
           </div>
 
 
@@ -4636,6 +4663,13 @@ export default function HomePage() {
               </div>
             </>
           )}
+          {(homeCms?.featuredProducts?.buttonPlacement !== "top") && (
+            <SectionButtons
+              buttons={normalizeButtons(homeCms?.featuredProducts?.buttons)}
+              align={homeCms?.featuredProducts?.buttonAlign || "center"}
+              marginTop={34}
+            />
+          )}
         </div>
       </section>
 
@@ -4657,32 +4691,53 @@ export default function HomePage() {
 
         <div className="exquisite-container">
           {/* Left Column: Content */}
-          <div className="exquisite-content">
-            <h2 className="exquisite-title">{homeCms?.memoriesSection?.title || "Where Memories Meet Nature's Light"}</h2>
+          {(() => {
+            const mem = homeCms?.memoriesSection || {};
+            const memButtons = mem.buttonsCustomized
+              ? normalizeButtons(mem.buttons, [])
+              : normalizeButtons(mem.buttons, [
+                  {
+                    id: "mem_btn_1",
+                    label: mem.browseButtonText || "BROWSE CATALOGUE",
+                    url: mem.browseButtonLink || "/catalog",
+                    style: "primary",
+                    openInNewTab: false,
+                  },
+                ]);
+            const memAlign = mem.buttonAlign || "left";
+            const memPlacement = mem.buttonPlacement || "bottom";
+            return (
+              <div className="exquisite-content">
+                <h2 className="exquisite-title">{mem.title || "Where Memories Meet Nature's Light"}</h2>
 
-            {/* Light Switch button positioned on top above paragraph for consistency */}
-            <button
-              className="light-control-panel"
-              onClick={() => setLightOn(!lightOn)}
-              aria-label="Toggle Light Switch"
-              style={{ marginTop: 4, marginBottom: 4 }}
-            >
-              <span className="light-control-label">{homeCms?.memoriesSection?.lightSwitchText || "Light Switch"}</span>
-              <div className={`light-switch-btn ${lightOn ? 'on' : ''}`}>
-                <span className="light-switch-knob" />
+                {/* Light Switch button positioned consistently above paragraph */}
+                <button
+                  type="button"
+                  className="light-control-panel"
+                  onClick={() => setLightOn(!lightOn)}
+                  aria-label="Toggle Light Switch"
+                  style={{ marginTop: 4, marginBottom: 4 }}
+                >
+                  <span className="light-control-label">{mem.lightSwitchText || "Light Switch"}</span>
+                  <div className={`light-switch-btn ${lightOn ? 'on' : ''}`}>
+                    <span className="light-switch-knob" />
+                  </div>
+                </button>
+
+                {memPlacement === "above-body" && (
+                  <SectionButtons buttons={memButtons} align={memAlign} marginTop={8} />
+                )}
+
+                <p className="exquisite-desc">
+                  {mem.body || "Every photograph is a story of shadows and highlights. Our bespoke frames are built to interact harmoniously with the ambient atmosphere. Watch as natural daylight from a nearby window shifts across the real-wood textures and museum matting, breathing organic life into your timeless moments."}
+                </p>
+
+                {memPlacement !== "above-body" && (
+                  <SectionButtons buttons={memButtons} align={memAlign} marginTop={10} />
+                )}
               </div>
-            </button>
-
-            <p className="exquisite-desc">
-              {homeCms?.memoriesSection?.body || "Every photograph is a story of shadows and highlights. Our bespoke frames are built to interact harmoniously with the ambient atmosphere. Watch as natural daylight from a nearby window shifts across the real-wood textures and museum matting, breathing organic life into your timeless moments."}
-            </p>
-
-            <div className="exquisite-actions">
-              <a href={homeCms?.memoriesSection?.browseButtonLink || "/catalog"} className="btn-premium exquisite-btn">
-                {homeCms?.memoriesSection?.browseButtonText || "BROWSE CATALOGUE"}
-              </a>
-            </div>
-          </div>
+            );
+          })()}
 
 
           {/* Right Column: Visual */}
@@ -4762,7 +4817,7 @@ export default function HomePage() {
               <div className={`exquisite-wood-frame ${lightOn ? 'light-on' : ''}`}>
                 {/* Wood Frame Texture Image */}
                 <img
-                  src="/frames/portrait/frame-01-correct-size.webp"
+                  src={homeCms?.memoriesSection?.frameImageUrl || "/frames/portrait/frame-01-correct-size.webp"}
                   alt="Antique Gold Frame"
                   className="wood-frame-overlay"
                 />
@@ -4770,8 +4825,8 @@ export default function HomePage() {
                 {/* Inner photo area filling the frame space */}
                 <div className="exquisite-inner-photo">
                   <img
-                    src="/images/dummyImg.jpg"
-                    alt="Exhibited B&W Artwork"
+                    src={homeCms?.memoriesSection?.photoUrl || "/images/dummyImg.jpg"}
+                    alt="Exhibited Artwork"
                     className={lightOn ? 'light-active' : 'light-inactive'}
                   />
                   <div className="glass-reflection" />
@@ -4785,387 +4840,94 @@ export default function HomePage() {
         </>
       ),
       reviews: (
-        <>
-      {/* ── GOOGLE REVIEWS SECTION ── */}
-      <section className="reviews-section" id="reviews">
-        {/* Dynamic liquid backdrop elements */}
-        <div className="catalog-glass-bg">
-          <div className="liquid-blob-1" />
-          <div className="liquid-blob-2" />
-          <div className="catalog-glow" />
-        </div>
-
-        {/* Frosted Glass overlay sheet */}
-        <div className="catalog-glass-pane" />
-
-        <div className="reviews-container">
-          <div className="reviews-header">
-
-            <h2 className="reviews-title">What Our Clients Say</h2>
-            <p className="reviews-subtitle">
-              Real reviews from our verified customers on Google. Every frame tells a story — here's what they have to say.
-            </p>
-          </div>
-
-          <div className="reviews-summary-bar">
-            <span className="reviews-google-icon">🇬</span>
-            <span className="reviews-avg-score">4.9</span>
-            <div className="reviews-avg-detail">
-              <span className="reviews-stars">★★★★★</span>
-              <span className="reviews-count">Based on 127 Google Reviews</span>
-            </div>
-          </div>
-
-          <div className="reviews-carousel-wrapper">
-            <button
-              className="carousel-arrow prev desktop-only-carousel"
-              onClick={() => setCurrentReviewSlide((prev) => (prev - 1 + 2) % 2)}
-              aria-label="Previous Reviews"
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="15 18 9 12 15 6"></polyline>
-              </svg>
-            </button>
-
-            <div className="reviews-carousel-viewport desktop-only-carousel">
-              <div className="reviews-carousel-track" style={{ transform: `translateX(-${currentReviewSlide * 50}%)` }}>
-                {/* Slide 1 */}
-                <div className="reviews-carousel-slide">
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">AK</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Ayesha Khan</span>
-                          <span className="review-author-meta">📍 Lahore • 2 weeks ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Mashallah bohot hi pyari framing hui hai! Wood quality and finishing bilkul premium hai. Museum glass ki waja se reflection bilkul nahi aati. Delivery bhi bohot safe packing mein mili. Highly recommended!
-                      </p>
-                    </div>
-                  </a>
-
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">HA</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Hassan Ali</span>
-                          <span className="review-author-meta">📍 Islamabad • 1 month ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Bhai Nikkah Nama frame karwaya tha Yaadein se, subah order dia aur exact timing pe deliver hua. Frame ki finishing aur border detail dekh kar ghar wale bohot khush hue. JazakAllah!
-                      </p>
-                    </div>
-
-                  </a>
-
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">SM</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Sara Malik</span>
-                          <span className="review-author-meta">📍 Karachi • 3 weeks ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Honestly image quality and frame texture expectation se bhi zyada ache nikle. Canvas print ka color reproduction aur gold leaf finishing zabardast hai. Must try service!
-                      </p>
-                    </div>
-
-                  </a>
-                </div>
-
-                {/* Slide 2 */}
-                <div className="reviews-carousel-slide">
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">OA</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Omar Ahmed</span>
-                          <span className="review-author-meta">📍 Rawalpindi • 5 days ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Packing bohot secure thi, bubble wrap aur wooden corners k sath frames aye bilkul safe. Wall pe lagane k baad lounge ka look hi change ho gaya hai. Keep it up!
-                      </p>
-                    </div>
-
-                  </a>
-
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">FZ</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Fatima Zahra</span>
-                          <span className="review-author-meta">📍 Faisalabad • 2 months ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Custom size frame ka order dia tha, exact dimensions aur high quality museum glass k sath mila. Customer service bhi bohot cooperative thi. Thanks Yaadein team!
-                      </p>
-                    </div>
-
-                  </a>
-
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">BI</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Bilal Iqbal</span>
-                          <span className="review-author-meta">📍 Multan • 1 week ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Family portrait frame karwaya tha, solid wood frame ka weight aur feel bohot solid hai. Finishing super clean hai. Inshallah dobara bhi zaroor order karunga.
-                      </p>
-                    </div>
-
-                  </a>
-                </div>
-              </div>
-            </div>
-
-            <button
-              className="carousel-arrow next desktop-only-carousel"
-              onClick={() => setCurrentReviewSlide((prev) => (prev + 1) % 2)}
-              aria-label="Next Reviews"
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="9 18 15 12 9 6"></polyline>
-              </svg>
-            </button>
-
-            {/* MOBILE ONLY REVIEWS CAROUSEL */}
-            <div className="reviews-carousel-viewport mobile-only-carousel">
+        <ReviewsSection
+          data={homeCms?.googleReviewsSection}
+          fallbackReviewUrl={googleReviewUrl}
+          showBackdrop={true}
+        />
+      ),
+      heritage: (() => {
+        const w = homeCms?.writtenInTimeSection || {};
+        const wt = w.typography || {};
+        const align = wt.textAlign || "left";
+        const contentAlignItems = align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start";
+        return (
+          <section className="vintage-written-section" id="heritage">
+            <div className="vintage-written-container">
+              {/* Left Column: Content */}
               <div
-                className="reviews-carousel-track-mobile"
-                style={{ transform: `translateX(-${mobileReviewIndex * (100 / 6)}%)` }}
+                className="vintage-written-content"
+                style={{ textAlign: align, alignItems: contentAlignItems }}
               >
-                {/* Slide 1 */}
-                <div className="review-slide-mobile-wrapper">
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">AK</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Ayesha Khan</span>
-                          <span className="review-author-meta">📍 Lahore • 2 weeks ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Mashallah bohot hi pyari framing hui hai! Wood quality and finishing bilkul premium hai. Museum glass ki waja se reflection bilkul nahi aati. Delivery bhi bohot safe packing mein mili. Highly recommended!
-                      </p>
-                    </div>
-
-                  </a>
+                <span
+                  className="vintage-written-tagline"
+                  style={{
+                    fontFamily: wt.eyebrowFont || undefined,
+                    fontSize: wt.eyebrowSize ? `${wt.eyebrowSize}px` : undefined,
+                    color: wt.eyebrowColor || undefined,
+                    letterSpacing: wt.eyebrowLetterSpacing || undefined,
+                  }}
+                >
+                  {w.eyebrow || "Preserving Memories"}
+                </span>
+                <div className="vintage-heading-wrapper">
+                  <h2
+                    className="vintage-written-title"
+                    style={{
+                      fontFamily: wt.titleFont || undefined,
+                      fontSize: wt.titleSize ? `${wt.titleSize}px` : undefined,
+                      fontWeight: wt.titleWeight || undefined,
+                      fontStyle: wt.titleItalic ? "italic" : undefined,
+                      color: wt.titleColor || undefined,
+                    }}
+                  >
+                    {w.title || "Written in Time"}
+                  </h2>
                 </div>
-
-                {/* Slide 2 */}
-                <div className="review-slide-mobile-wrapper">
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">HA</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Hassan Ali</span>
-                          <span className="review-author-meta">📍 Islamabad • 1 month ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Bhai Nikkah Nama frame karwaya tha Yaadein se, subah order dia aur exact timing pe deliver hua. Frame ki finishing aur border detail dekh kar ghar wale bohot khush hue. JazakAllah!
-                      </p>
-                    </div>
-
-                  </a>
+                <p
+                  className="vintage-written-desc"
+                  style={{
+                    fontFamily: wt.bodyFont || undefined,
+                    fontSize: wt.bodySize ? `${wt.bodySize}px` : undefined,
+                    fontWeight: wt.bodyWeight || undefined,
+                    fontStyle: wt.bodyItalic ? "italic" : undefined,
+                    lineHeight: wt.bodyLineHeight || undefined,
+                    color: wt.bodyColor || undefined,
+                  }}
+                >
+                  {w.body || "Every frame we build, every photo we restore, is a testament to the moments that define us. Using traditional techniques and premium materials, we craft heirlooms that bridge generations. Let us help you write your story in wood and glass."}
+                </p>
+                <div className="vintage-written-signature">
+                  <span
+                    className="signature-text"
+                    style={{
+                      fontFamily: wt.signatureFont || undefined,
+                      fontSize: wt.signatureSize ? `${wt.signatureSize}px` : undefined,
+                      color: wt.signatureColor || undefined,
+                    }}
+                  >
+                    {w.signature || "Yaadein Art Studio"}
+                  </span>
                 </div>
+                <SectionButtons
+                  buttons={normalizeButtons(w.buttons)}
+                  align={w.buttonAlign || align}
+                  marginTop={10}
+                />
+              </div>
 
-                {/* Slide 3 */}
-                <div className="review-slide-mobile-wrapper">
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">SM</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Sara Malik</span>
-                          <span className="review-author-meta">📍 Karachi • 3 weeks ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Honestly image quality and frame texture expectation se bhi zyada ache nikle. Canvas print ka color reproduction aur gold leaf finishing zabardast hai. Must try service!
-                      </p>
-                    </div>
-
-                  </a>
-                </div>
-
-                {/* Slide 4 */}
-                <div className="review-slide-mobile-wrapper">
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">OA</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Omar Ahmed</span>
-                          <span className="review-author-meta">📍 Rawalpindi • 5 days ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Packing bohot secure thi, bubble wrap aur wooden corners k sath frames aye bilkul safe. Wall pe lagane k baad lounge ka look hi change ho gaya hai. Keep it up!
-                      </p>
-                    </div>
-
-                  </a>
-                </div>
-
-                {/* Slide 5 */}
-                <div className="review-slide-mobile-wrapper">
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">FZ</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Fatima Zahra</span>
-                          <span className="review-author-meta">📍 Faisalabad • 2 months ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Custom size frame ka order dia tha, exact dimensions aur high quality museum glass k sath mila. Customer service bhi bohot cooperative thi. Thanks Yaadein team!
-                      </p>
-                    </div>
-
-                  </a>
-                </div>
-
-                {/* Slide 6 */}
-                <div className="review-slide-mobile-wrapper">
-                  <a href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"} target="_blank" rel="noopener noreferrer" className="review-card">
-                    <div>
-                      <div className="review-card-header">
-                        <div className="review-avatar">BI</div>
-                        <div className="review-author-info">
-                          <span className="review-author-name">Bilal Iqbal</span>
-                          <span className="review-author-meta">📍 Multan • 1 week ago</span>
-                        </div>
-                      </div>
-                      <div className="review-stars-row" style={{ marginTop: 6 }}>★★★★★</div>
-                      <p className="review-text" style={{ marginTop: 6 }}>
-                        Family portrait frame karwaya tha, solid wood frame ka weight aur feel bohot solid hai. Finishing super clean hai. Inshallah dobara bhi zaroor order karunga.
-                      </p>
-                    </div>
-
-                  </a>
-                </div>
+              {/* Right Column: Vintage Fountain Pen Visual */}
+              <div className="vintage-written-visual">
+                <img
+                  src="/images/pens/pen1.png"
+                  alt="Vintage Fountain Pen"
+                  className="vintage-new-pen-image"
+                />
               </div>
             </div>
-          </div>
-
-          <div className="reviews-carousel-indicators desktop-only-carousel">
-            {[0, 1].map((idx) => (
-              <button
-                key={idx}
-                className={`carousel-dot ${currentReviewSlide === idx ? 'active' : ''}`}
-                onClick={() => setCurrentReviewSlide(idx)}
-                aria-label={`Go to slide ${idx + 1}`}
-              />
-            ))}
-          </div>
-
-          {/* Mobile indicators for reviews */}
-          <div className="reviews-carousel-indicators mobile-only-carousel">
-            {[0, 1, 2, 3, 4, 5].map((idx) => (
-              <button
-                key={idx}
-                className={`carousel-dot ${mobileReviewIndex === idx ? 'active' : ''}`}
-                onClick={() => setMobileReviewIndex(idx)}
-                aria-label={`Go to slide ${idx + 1}`}
-              />
-            ))}
-          </div>
-
-          <div className="reviews-cta" style={{ textAlign: "center", marginTop: 28 }}>
-            <a
-              href={googleReviewUrl || "https://g.page/r/yaadein-art-studio/review"}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-review-cta"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 8,
-                padding: "12px 24px",
-                background: "rgba(20, 17, 14, 0.8)",
-                border: "1.5px solid var(--accent)",
-                borderRadius: 30,
-                color: "var(--accent)",
-                fontSize: 13,
-                fontWeight: 700,
-                textDecoration: "none",
-                letterSpacing: "0.05em",
-                boxShadow: "0 4px 14px rgba(0,0,0,0.5)",
-                transition: "all 0.2s ease"
-              }}
-            >
-              ⭐ View All Reviews on Google Profile ↗
-            </a>
-          </div>
-
-
-        </div>
-      </section>
-
-        </>
-      ),
-      heritage: (
-        <>
-      {/* ── VINTAGE WRITTEN HERITAGE SECTION ── */}
-      <section className="vintage-written-section" id="heritage">
-        <div className="vintage-written-container">
-          {/* Left Column: Content */}
-          <div className="vintage-written-content">
-            <span className="vintage-written-tagline">{homeCms?.writtenInTimeSection?.eyebrow || "Preserving Memories"}</span>
-            <div className="vintage-heading-wrapper">
-              <h2 className="vintage-written-title">{homeCms?.writtenInTimeSection?.title || "Written in Time"}</h2>
-            </div>
-            <p className="vintage-written-desc">
-              {homeCms?.writtenInTimeSection?.body || "Every frame we build, every photo we restore, is a testament to the moments that define us. Using traditional techniques and premium materials, we craft heirlooms that bridge generations. Let us help you write your story in wood and glass."}
-            </p>
-            <div className="vintage-written-signature">
-              <span className="signature-text">{homeCms?.writtenInTimeSection?.signature || "Yaadein Art Studio"}</span>
-            </div>
-          </div>
-
-
-          {/* Right Column: Vintage Fountain Pen Visual */}
-          <div className="vintage-written-visual">
-            <img
-              src="/images/pens/pen1.png"
-              alt="Vintage Fountain Pen"
-              className="vintage-new-pen-image"
-            />
-          </div>
-        </div>
-      </section>
-
-        </>
-      ),
+          </section>
+        );
+      })(),
       services: (
         <>
       {/* ── OUR SERVICES SECTION (photo left, content right) ── */}
@@ -5258,15 +5020,15 @@ export default function HomePage() {
               <div className={`exquisite-wood-frame ${servicesLightOn ? 'light-on' : ''}`}>
                 {/* Wood Frame Texture Image */}
                 <img
-                  src="/frames/portrait/frame-01-correct-size.webp"
+                  src={homeCms?.servicesSection?.frameImageUrl || "/frames/portrait/frame-01-correct-size.webp"}
                   alt="Handcrafted Wooden Frame"
                   className="wood-frame-overlay"
                 />
 
-                {/* Inner photo area — swap this src for a services/workshop shot */}
+                {/* Inner photo area — customizable from Site Content → Homepage → Services Overview */}
                 <div className="exquisite-inner-photo">
                   <img
-                    src="/images/dummyImg.jpg"
+                    src={homeCms?.servicesSection?.photoUrl || "/images/dummyImg.jpg"}
                     alt="Framing Craftsmanship at Work"
                     className={servicesLightOn ? 'light-active' : 'light-inactive'}
                   />
@@ -5277,47 +5039,69 @@ export default function HomePage() {
           </div>
 
           {/* Right Column: Content */}
-          <div className="exquisite-content">
-            <p className="exquisite-tagline">{homeCms?.servicesSection?.eyebrow || "Our Services"}</p>
-            <h2 className="exquisite-title">{homeCms?.servicesSection?.title || "Crafted With Care, Delivered With Pride"}</h2>
-            <p className="exquisite-desc">
-              {homeCms?.servicesSection?.body || "From the first cut of wood to the final placement on your wall, every step is handled by our in-house artisans. Whatever your framing need, we bring museum-grade craftsmanship to your doorstep."}
-            </p>
+          {(() => {
+            const srv = homeCms?.servicesSection || {};
+            const srvButtons = srv.buttonsCustomized
+              ? normalizeButtons(srv.buttons, [])
+              : normalizeButtons(srv.buttons, [
+                  {
+                    id: "srv_btn_1",
+                    label: srv.buttonText || "EXPLORE SERVICES",
+                    url: srv.buttonLink || "/services",
+                    style: "primary",
+                    openInNewTab: false,
+                  },
+                ]);
+            const srvAlign = srv.buttonAlign || "left";
+            const srvPlacement = srv.buttonPlacement || "bottom";
+            return (
+              <div className="exquisite-content">
+                <p className="exquisite-tagline">{srv.eyebrow || "Our Services"}</p>
+                <h2 className="exquisite-title">{srv.title || "Crafted With Care, Delivered With Pride"}</h2>
 
-            <ul className="services-bullet-list">
-              <li>
-                <strong>{homeCms?.servicesSection?.feature1Title || "Old Photo Restoration"}</strong>
-                <span>{homeCms?.servicesSection?.feature1Desc || "Bring damaged, faded, or torn family photographs back to life with professional digital repair and colorization."}</span>
-              </li>
-              <li>
-                <strong>{homeCms?.servicesSection?.feature2Title || "Nikkahnama Frame"}</strong>
-                <span>{homeCms?.servicesSection?.feature2Desc || "Elegant custom-built frames designed specifically to preserve and display your Nikkahnama with timeless grace."}</span>
-              </li>
-              <li>
-                <strong>{homeCms?.servicesSection?.feature3Title || "Board Games"}</strong>
-                <span>{homeCms?.servicesSection?.feature3Desc || "Handcrafted luxury wooden board games — from Ludo to Chess — built for family fun and aesthetic value."}</span>
-              </li>
-            </ul>
+                {/* Consistent Light Switch — identical single-line style & placement as Memories section */}
+                <button
+                  type="button"
+                  className="light-control-panel"
+                  onClick={() => setServicesLightOn(!servicesLightOn)}
+                  aria-label="Toggle Light Switch"
+                  style={{ marginTop: 4, marginBottom: 4 }}
+                >
+                  <span className="light-control-label">{srv.lightSwitchText || "Light Switch"}</span>
+                  <div className={`light-switch-btn ${servicesLightOn ? 'on' : ''}`}>
+                    <span className="light-switch-knob" />
+                  </div>
+                </button>
 
-            <div className="exquisite-actions">
-              <a href={homeCms?.servicesSection?.buttonLink || "/services"} className="btn-premium exquisite-btn">
-                {homeCms?.servicesSection?.buttonText || "EXPLORE SERVICES"}
-              </a>
+                <p className="exquisite-desc">
+                  {srv.body || "From the first cut of wood to the final placement on your wall, every step is handled by our in-house artisans. Whatever your framing need, we bring museum-grade craftsmanship to your doorstep."}
+                </p>
 
+                {srvPlacement === "above-bullets" && (
+                  <SectionButtons buttons={srvButtons} align={srvAlign} marginTop={8} />
+                )}
 
-              {/* Light switch for this section's lamp */}
-              <button
-                className="light-control-panel"
-                onClick={() => setServicesLightOn(!servicesLightOn)}
-                aria-label="Toggle Light Switch"
-              >
-                <span className="light-control-label">Light <br /> Switch</span>
-                <div className={`light-switch-btn ${servicesLightOn ? 'on' : ''}`}>
-                  <span className="light-switch-knob" />
-                </div>
-              </button>
-            </div>
-          </div>
+                <ul className="services-bullet-list">
+                  <li>
+                    <strong>{srv.feature1Title || "Old Photo Restoration"}</strong>
+                    <span>{srv.feature1Desc || "Bring damaged, faded, or torn family photographs back to life with professional digital repair and colorization."}</span>
+                  </li>
+                  <li>
+                    <strong>{srv.feature2Title || "Nikkahnama Frame"}</strong>
+                    <span>{srv.feature2Desc || "Elegant custom-built frames designed specifically to preserve and display your Nikkahnama with timeless grace."}</span>
+                  </li>
+                  <li>
+                    <strong>{srv.feature3Title || "Board Games"}</strong>
+                    <span>{srv.feature3Desc || "Handcrafted luxury wooden board games — from Ludo to Chess — built for family fun and aesthetic value."}</span>
+                  </li>
+                </ul>
+
+                {srvPlacement !== "above-bullets" && (
+                  <SectionButtons buttons={srvButtons} align={srvAlign} marginTop={14} />
+                )}
+              </div>
+            );
+          })()}
         </div>
       </section>
 
@@ -5575,20 +5359,25 @@ export default function HomePage() {
                 </div>
               )}
 
-              <div className="social-feed-footer">
-                <span className="social-handle">@yaadein.pk</span>
-                <div className="social-links">
-                  <a href="https://www.instagram.com/yaadein.pk/" target="_blank" rel="noopener noreferrer" className="social-link-btn">
-                    📸 Follow on Instagram
-                  </a>
-                  <a href="https://www.facebook.com/yaadein.pk" target="_blank" rel="noopener noreferrer" className="social-link-btn">
-                    👤 Follow on Facebook
-                  </a>
-                  <a href="https://www.tiktok.com/@yaadein.pk.official" target="_blank" rel="noopener noreferrer" className="social-link-btn">
-                    🎵 Follow on TikTok
-                  </a>
-                </div>
-              </div>
+              {(() => {
+                const sf = homeCms?.socialFeedSection || {};
+                const handleText = sf.socialHandle !== undefined ? sf.socialHandle : "@yaadein.pk";
+                const defaultSocialBtns = [
+                  { id: "soc_ig", label: "📸 Follow on Instagram", url: "https://www.instagram.com/yaadein.pk/", style: "outline", openInNewTab: true },
+                  { id: "soc_fb", label: "👤 Follow on Facebook", url: "https://www.facebook.com/yaadein.pk", style: "outline", openInNewTab: true },
+                  { id: "soc_tt", label: "🎵 Follow on TikTok", url: "https://www.tiktok.com/@yaadein.pk.official", style: "outline", openInNewTab: true },
+                ];
+                const socialBtns = sf.buttonsCustomized
+                  ? normalizeButtons(sf.socialButtons, [])
+                  : normalizeButtons(sf.socialButtons, defaultSocialBtns);
+                const socialAlign = sf.buttonAlign || "center";
+                return (
+                  <div className="social-feed-footer">
+                    {handleText && <span className="social-handle">{handleText}</span>}
+                    <SectionButtons buttons={socialBtns} align={socialAlign} marginTop={8} />
+                  </div>
+                );
+              })()}
             </div>
           );
         })()}

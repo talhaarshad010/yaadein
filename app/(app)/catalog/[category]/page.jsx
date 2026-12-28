@@ -7,6 +7,12 @@ import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
 import CardDescription from "../../components/CardDescription";
 import FrameLoader from "../../components/FrameLoader";
+import {
+  slugifyCategory,
+  formatCategorySlug,
+  isBoardGameCategory,
+  productMatchesCategorySlug,
+} from "@/lib/catalogCategories";
 
 // Persistent Cart LocalStorage Helpers
 const getCart = () => {
@@ -26,17 +32,26 @@ const saveCart = (cart) => {
 
 export default function CategoryPage({ params }) {
   const resolvedParams = use(params);
-  const category = resolvedParams?.category; // "portrait", "landscape", or "board-games"
+  const rawCategory = resolvedParams?.category || "";
+  const category = (() => {
+    try {
+      return slugifyCategory(decodeURIComponent(rawCategory));
+    } catch {
+      return slugifyCategory(rawCategory);
+    }
+  })();
 
   const [cartItems, setCartItems] = useState([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [lightOn, setLightOn] = useState(true);
 
-  // Fetch products from Firebase
+  // Fetch products and categories from Firebase
   useEffect(() => {
     const framesRef = ref(db, "frames");
-    const unsub = onValue(framesRef, (snapshot) => {
+    const unsubFrames = onValue(framesRef, (snapshot) => {
       const data = snapshot.val();
       if (data) {
         const framesList = Object.entries(data).map(([key, val]) => ({
@@ -47,8 +62,29 @@ export default function CategoryPage({ params }) {
       } else {
         setProducts([]);
       }
+      setLoading(false);
     });
-    return () => unsub();
+
+    const categoriesRef = ref(db, "categories");
+    const unsubCategories = onValue(categoriesRef, (snapshot) => {
+      const data = snapshot.val();
+      if (data) {
+        setCategories(
+          Object.entries(data).map(([key, val]) => ({
+            docId: key,
+            name: val?.name || "",
+            description: val?.description || "",
+          }))
+        );
+      } else {
+        setCategories([]);
+      }
+    });
+
+    return () => {
+      unsubFrames();
+      unsubCategories();
+    };
   }, []);
 
   // Cart synchronization
@@ -103,18 +139,10 @@ export default function CategoryPage({ params }) {
   // Curated by the studio from the Frame Catalog admin.
   const isFeatured = (p) => !!(p && p.featured);
 
-  const isBoardGame = (p) => {
-    const cat = p?.category || "";
-    return cat.toLowerCase().includes("board game");
-  };
+  const isBoardGame = (p) => isBoardGameCategory(p?.category);
 
-  // Filter products by category
-  const inCategory = products.filter(p => {
-    if (category === "portrait") return !isBoardGame(p) && p.orientation !== "landscape";
-    if (category === "landscape") return !isBoardGame(p) && p.orientation === "landscape";
-    if (category === "board-games") return isBoardGame(p);
-    return false;
-  });
+  // Filter products by category (supports built-in AND any admin-created custom category)
+  const inCategory = products.filter(p => productMatchesCategorySlug(p, category));
 
   // Studio picks lead the collection; everything else keeps its original order.
   const filteredProducts = [
@@ -122,16 +150,21 @@ export default function CategoryPage({ params }) {
     ...inCategory.filter(p => !isFeatured(p)),
   ];
 
-  const categoryTitle =
-    category === "portrait" ? "Portrait Collection" :
-      category === "landscape" ? "Landscape Collection" :
-        category === "board-games" ? "Board Games" : "Collection";
+  // Resolve custom category record (from Firebase `categories`, product category label, or URL slug)
+  const matchedCategoryRecord = categories.find((c) => slugifyCategory(c.name) === category);
+  const customCategoryName =
+    matchedCategoryRecord?.name ||
+    (inCategory[0]?.category ? String(inCategory[0].category).trim() : "") ||
+    formatCategorySlug(category);
+
+  const isBoardGamesRoute = category === "board-games" || category === "board-game";
 
   const categoryDesc =
     category === "portrait" ? "Bespoke vertical wood profiles designed for portraits, headshots, and vertical moments." :
       category === "landscape" ? "Timeless horizontal borders crafted for panoramas, landscapes, and wide memories." :
-        category === "board-games" ? "Luxury wooden board games crafted for family fun and timeless aesthetic value." :
-          "Choose from our catalog of premium frames.";
+        isBoardGamesRoute ? "Luxury wooden board games crafted for family fun and timeless aesthetic value." :
+          (matchedCategoryRecord?.description ||
+            `Explore our handcrafted ${customCategoryName || "studio"} collection, crafted with archival materials and studio precision.`);
 
   return (
     <div className="catalog-root">
@@ -1370,8 +1403,9 @@ export default function CategoryPage({ params }) {
         <h1 className="hero-title">
           {category === "portrait" ? <>Portrait <span>Collection</span></> :
             category === "landscape" ? <>Landscape <span>Collection</span></> :
-              category === "board-games" ? <>Board <span>Games</span></> :
-                <>Our <span>Collection</span></>}
+              isBoardGamesRoute ? <>Board <span>Games</span></> :
+                customCategoryName ? <>{customCategoryName} <span>Collection</span></> :
+                  <>Our <span>Collection</span></>}
         </h1>
         <p className="hero-desc">{categoryDesc}</p>
 
@@ -1402,8 +1436,20 @@ export default function CategoryPage({ params }) {
         <div className="catalog-glass-pane" />
 
         <div className="exhibition-container">
-          {products.length === 0 ? (
-            <FrameLoader variant="page" label="Loading frame catalog" />
+          {loading ? (
+            <FrameLoader variant="page" label="Loading collection" />
+          ) : filteredProducts.length === 0 ? (
+            <div style={{ textAlign: "center", padding: "80px 20px", maxWidth: "520px", margin: "0 auto" }}>
+              <h2 style={{ fontFamily: "var(--font-display)", fontSize: "26px", color: "var(--text)", marginBottom: "12px" }}>
+                No Products Yet
+              </h2>
+              <p style={{ fontFamily: "var(--font-serif)", fontSize: "15px", color: "var(--text2)", lineHeight: 1.6, marginBottom: "28px" }}>
+                There are currently no products listed in the {customCategoryName || "selected"} collection.
+              </p>
+              <a href="/catalog" className="btn-card" style={{ display: "inline-block", padding: "12px 28px", textDecoration: "none" }}>
+                Explore Full Catalog
+              </a>
+            </div>
           ) : (
             <div className="gallery-grid">
               {filteredProducts.map((p) => (
@@ -1529,7 +1575,11 @@ export default function CategoryPage({ params }) {
                         <div className="product-info">
                           <div className="product-header-row">
                             <h3 className="product-name">{p.name}</h3>
-                            <span className="product-price">{p.price}</span>
+                            <span className="product-price">
+                              {/^\d+(\.\d+)?$/.test(String(p.price || "").trim())
+                                ? `Rs. ${Math.round(parseFloat(p.price)).toLocaleString()}`
+                                : p.price}
+                            </span>
                           </div>
                           <span className="product-tag">{p.tag}</span>
                           <CardDescription desc={p.desc} />
@@ -1561,7 +1611,7 @@ export default function CategoryPage({ params }) {
           {cartItems.length === 0 ? (
             <div className="cart-empty">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="cart-empty-icon">
-                <path fillRule="evenodd" d="M7.5 6v.75H5.513c-.96 0-1.764.724-1.865 1.679l-1.263 12A1.875 1.875 0 0 0 4.25 22.5h15.5a1.875 1.875 0 0 0 1.865-2.071l-1.263-12a1.875 1.875 0 0 0-1.865-1.679H16.5V6a4.5 4.5 0 1 0-9 0ZM12 3a3 3 0 0 0-3 3v.75h6V6a3 3 0 0 0-3-3Zm-3 8.25a.75.75 0 1 0 0-1.5.75 0 0 0 0 1.5Zm6 0a.75.75 0 1 0 0-1.5.75 0 0 0 0 1.5Z" clipRule="evenodd" />
+                <path fillRule="evenodd" d="M7.5 6v.75H5.513c-.96 0-1.764.724-1.865 1.679l-1.263 12A1.875 1.875 0 0 0 4.25 22.5h15.5a1.875 1.875 0 0 0 1.865-2.071l-1.263-12a1.875 1.875 0 0 0-1.865-1.679H16.5V6a4.5 4.5 0 1 0-9 0ZM12 3a3 3 0 0 0-3 3v.75h6V6a3 3 0 0 0-3-3Zm-3 8.25a0.75 0.75 0 1 0 0-1.5 0.75 0.75 0 0 0 0 1.5Zm6 0a0.75 0.75 0 1 0 0-1.5 0.75 0.75 0 0 0 0 1.5Z" clipRule="evenodd" />
               </svg>
               <p>Your shopping cart is empty.</p>
               <button className="btn-nav-primary" style={{ marginTop: "16px" }} onClick={() => setCartOpen(false)}>

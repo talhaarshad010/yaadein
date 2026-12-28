@@ -1,11 +1,13 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { db } from "../../../../lib/firebase";
 import { ref, onValue } from "firebase/database";
 import FrameLoader from "../../../components/FrameLoader";
 
 export default function SalesAnalyticsPage() {
+  const router = useRouter();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("All");
@@ -129,18 +131,23 @@ export default function SalesAnalyticsPage() {
     }
 
     if (period === "Month") {
-      // Group by 6 intervals of 5 days: 1-5, 6-10, 11-15, 16-20, 21-25, 26+
-      const labels = ["1-5", "6-10", "11-15", "16-20", "21-25", "26+"];
-      const sales = new Array(6).fill(0);
-      const revenue = new Array(6).fill(0);
+      // Every calendar day of the current month (1..28/29/30/31) — no arbitrary/odd bucket breaks
+      const year = now.getFullYear();
+      const month = now.getMonth();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const monthShort = now.toLocaleString("en-US", { month: "short" });
+      const labels = Array.from({ length: daysInMonth }, (_, i) => `${monthShort} ${i + 1}`);
+      const sales = new Array(daysInMonth).fill(0);
+      const revenue = new Array(daysInMonth).fill(0);
 
       list.forEach(o => {
         const date = new Date(o.createdAt);
-        if (date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear()) {
-          const dom = date.getDate();
-          const index = Math.min(Math.floor((dom - 1) / 5), 5);
-          sales[index] += 1;
-          revenue[index] += o.total || 0;
+        if (date.getMonth() === month && date.getFullYear() === year) {
+          const index = date.getDate() - 1;
+          if (index >= 0 && index < daysInMonth) {
+            sales[index] += 1;
+            revenue[index] += o.total || 0;
+          }
         }
       });
 
@@ -187,6 +194,13 @@ export default function SalesAnalyticsPage() {
 
   const chartData = prepareChartData(periodDeliveredOrders, deliveredPeriod);
 
+  const shouldShowXLabel = (index, total) => {
+    if (total <= 12) return true;
+    const day = index + 1;
+    // Show first day, last day, and clean 5-day intervals with breathing room before the final day
+    return day === 1 || day === total || (day % 5 === 0 && total - day >= 3);
+  };
+
   // ── RENDER SVG AREA CHART FOR REVENUE ──
   const renderAreaChart = (labels, dataValues) => {
     const width = 600;
@@ -195,11 +209,14 @@ export default function SalesAnalyticsPage() {
 
     const maxVal = Math.max(...dataValues, 1000); // at least scale to 1000
     const n = dataValues.length;
+    const isDense = n > 15;
+    const plotWidth = width - padding.left - padding.right;
+    const hitBandWidth = n > 1 ? plotWidth / (n - 1) : plotWidth;
 
     const points = dataValues.map((val, i) => {
-      const x = padding.left + (i * (width - padding.left - padding.right)) / (n > 1 ? n - 1 : 1);
+      const x = padding.left + (i * plotWidth) / (n > 1 ? n - 1 : 1);
       const y = height - padding.bottom - (val * (height - padding.top - padding.bottom)) / maxVal;
-      return { x, y, val, label: labels[i] };
+      return { x, y, val, label: labels[i], index: i };
     });
 
     let linePath = "";
@@ -264,56 +281,76 @@ export default function SalesAnalyticsPage() {
               d={linePath}
               fill="none"
               stroke="var(--accent)"
-              strokeWidth="2.5"
+              strokeWidth={isDense ? "2" : "2.5"}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           )}
 
+          {/* Hover vertical guide */}
+          {hoveredPoint && (
+            <line
+              x1={hoveredPoint.x}
+              y1={padding.top}
+              x2={hoveredPoint.x}
+              y2={height - padding.bottom}
+              stroke="rgba(201, 168, 76, 0.35)"
+              strokeWidth="1"
+              strokeDasharray="3 3"
+            />
+          )}
+
           {/* Dots and interactive regions */}
-          {points.map((p, i) => (
-            <g key={i}>
-              <circle
-                cx={p.x}
-                cy={p.y}
-                r="4.5"
-                fill="var(--surface)"
-                stroke="var(--accent)"
-                strokeWidth="2.5"
-                style={{ transition: "r 0.15s ease" }}
-              />
-              <circle
-                cx={p.x}
-                cy={p.y}
-                r="16"
-                fill="transparent"
-                style={{ cursor: "pointer" }}
-                onMouseEnter={() => setHoveredPoint(p)}
-                onMouseLeave={() => setHoveredPoint(null)}
-              />
-            </g>
-          ))}
+          {points.map((p, i) => {
+            const isActive = hoveredPoint && hoveredPoint.index === i;
+            const dotRadius = isActive ? 5 : (isDense ? (p.val > 0 ? 3 : 1.8) : 4.5);
+            return (
+              <g key={i}>
+                <circle
+                  cx={p.x}
+                  cy={p.y}
+                  r={dotRadius}
+                  fill={isActive ? "var(--accent)" : "var(--surface)"}
+                  stroke="var(--accent)"
+                  strokeWidth={isDense ? "1.75" : "2.5"}
+                  style={{ transition: "r 0.15s ease" }}
+                />
+                <rect
+                  x={p.x - hitBandWidth / 2}
+                  y={padding.top}
+                  width={hitBandWidth}
+                  height={height - padding.top - padding.bottom}
+                  fill="transparent"
+                  style={{ cursor: "pointer" }}
+                  onMouseEnter={() => setHoveredPoint(p)}
+                  onMouseLeave={() => setHoveredPoint(null)}
+                />
+              </g>
+            );
+          })}
 
           {/* X labels */}
           {points.map((p, i) => (
-            <text
-              key={i}
-              x={p.x}
-              y={height - padding.bottom + 18}
-              textAnchor="middle"
-              fill="var(--text2)"
-              fontSize="9.5"
-              fontWeight="600"
-            >
-              {p.label}
-            </text>
+            shouldShowXLabel(i, n) ? (
+              <text
+                key={i}
+                x={p.x}
+                y={height - padding.bottom + 18}
+                textAnchor="middle"
+                fill="var(--text2)"
+                fontSize={isDense ? "9" : "9.5"}
+                fontWeight="600"
+              >
+                {p.label}
+              </text>
+            ) : null
           ))}
         </svg>
 
         {hoveredPoint && (
           <div className="chart-tooltip" style={{
-            left: `${(hoveredPoint.x / width) * 100}%`,
-            top: `${(hoveredPoint.y / height) * 100 - 18}%`
+            left: `${Math.min(Math.max((hoveredPoint.x / width) * 100, 12), 88)}%`,
+            top: `${Math.max((hoveredPoint.y / height) * 100 - 12, 8)}%`
           }}>
             <div className="tooltip-title">{hoveredPoint.label}</div>
             <div className="tooltip-value">Rs. {hoveredPoint.val.toLocaleString()}</div>
@@ -331,7 +368,8 @@ export default function SalesAnalyticsPage() {
 
     const maxVal = Math.max(...dataValues, 5); // scale to at least 5
     const n = dataValues.length;
-    const barPadding = n > 7 ? 6 : 12;
+    const isDense = n > 15;
+    const barPadding = isDense ? 2.5 : n > 7 ? 6 : 12;
     const stepWidth = (width - padding.left - padding.right) / n;
 
     const bars = dataValues.map((val, i) => {
@@ -339,7 +377,7 @@ export default function SalesAnalyticsPage() {
       const barHeight = (val * (height - padding.top - padding.bottom)) / maxVal;
       const x = padding.left + i * stepWidth + barPadding;
       const y = height - padding.bottom - barHeight;
-      return { x, y, width: barWidth, height: barHeight, val, label: labels[i] };
+      return { x, y, width: barWidth, height: barHeight, val, label: labels[i], index: i };
     });
 
     const gridLines = [];
@@ -385,42 +423,56 @@ export default function SalesAnalyticsPage() {
           ))}
 
           {/* Bars */}
-          {bars.map((bar, i) => (
-            <g key={i}>
-              <rect
-                x={bar.x}
-                y={bar.y}
-                width={bar.width}
-                height={Math.max(bar.height, 1)}
-                rx="3"
-                fill="url(#barGrad)"
-                style={{ transition: "all 0.2s ease", cursor: "pointer" }}
-                onMouseEnter={() => setHoveredBar(bar)}
-                onMouseLeave={() => setHoveredBar(null)}
-              />
-            </g>
-          ))}
+          {bars.map((bar, i) => {
+            const isActive = hoveredBar && hoveredBar.index === i;
+            return (
+              <g key={i}>
+                <rect
+                  x={bar.x}
+                  y={bar.y}
+                  width={bar.width}
+                  height={Math.max(bar.height, 1)}
+                  rx={isDense ? "2" : "3"}
+                  fill="url(#barGrad)"
+                  opacity={hoveredBar && !isActive ? 0.6 : 1}
+                  style={{ transition: "opacity 0.15s ease" }}
+                />
+                <rect
+                  x={padding.left + i * stepWidth}
+                  y={padding.top}
+                  width={stepWidth}
+                  height={height - padding.top - padding.bottom}
+                  fill="transparent"
+                  style={{ cursor: "pointer" }}
+                  onMouseEnter={() => setHoveredBar(bar)}
+                  onMouseLeave={() => setHoveredBar(null)}
+                />
+              </g>
+            );
+          })}
 
           {/* X labels */}
           {bars.map((bar, i) => (
-            <text
-              key={i}
-              x={bar.x + bar.width / 2}
-              y={height - padding.bottom + 18}
-              textAnchor="middle"
-              fill="var(--text2)"
-              fontSize="9.5"
-              fontWeight="600"
-            >
-              {bar.label}
-            </text>
+            shouldShowXLabel(i, n) ? (
+              <text
+                key={i}
+                x={bar.x + bar.width / 2}
+                y={height - padding.bottom + 18}
+                textAnchor="middle"
+                fill="var(--text2)"
+                fontSize={isDense ? "9" : "9.5"}
+                fontWeight="600"
+              >
+                {bar.label}
+              </text>
+            ) : null
           ))}
         </svg>
 
         {hoveredBar && (
           <div className="chart-tooltip" style={{
-            left: `${((hoveredBar.x + hoveredBar.width / 2) / width) * 100}%`,
-            top: `${(hoveredBar.y / height) * 100 - 18}%`,
+            left: `${Math.min(Math.max(((hoveredBar.x + hoveredBar.width / 2) / width) * 100, 12), 88)}%`,
+            top: `${Math.max((hoveredBar.y / height) * 100 - 12, 8)}%`,
             borderColor: "#3898FF"
           }}>
             <div className="tooltip-title">{hoveredBar.label}</div>
@@ -707,8 +759,32 @@ export default function SalesAnalyticsPage() {
         .analytics-table tr {
           transition: background 0.15s ease;
         }
-        .analytics-table tr:hover td {
-          background: rgba(255,255,255,0.012);
+        .analytics-table tbody tr.analytics-order-row {
+          cursor: pointer;
+        }
+        .analytics-table tbody tr.analytics-order-row:hover td,
+        .analytics-table tbody tr.analytics-order-row:focus-visible td {
+          background: rgba(201, 168, 76, 0.08);
+        }
+        .analytics-table tbody tr.analytics-order-row:focus-visible {
+          outline: 1px solid var(--accent);
+          outline-offset: -1px;
+        }
+        .analytics-order-ref {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          font-weight: 700;
+          color: var(--accent);
+        }
+        .analytics-order-arrow {
+          opacity: 0.45;
+          font-size: 12px;
+          transition: opacity 0.15s ease, transform 0.15s ease;
+        }
+        .analytics-table tbody tr.analytics-order-row:hover .analytics-order-arrow {
+          opacity: 1;
+          transform: translate(2px, -1px);
         }
         .order-status-badge {
           display: inline-flex;
@@ -815,7 +891,7 @@ export default function SalesAnalyticsPage() {
                 <button
                   key={p}
                   className={`chart-period-btn ${deliveredPeriod === p ? "active" : ""}`}
-                  onClick={() => setDeliveredPeriod(p)}
+                  onClick={() => { setDeliveredPeriod(p); setHoveredPoint(null); setHoveredBar(null); }}
                 >
                   {p === "All" ? "All Time" : p}
                 </button>
@@ -849,7 +925,7 @@ export default function SalesAnalyticsPage() {
                 <button
                   key={p}
                   className={`chart-period-btn ${deliveredPeriod === p ? "active" : ""}`}
-                  onClick={() => setDeliveredPeriod(p)}
+                  onClick={() => { setDeliveredPeriod(p); setHoveredPoint(null); setHoveredBar(null); }}
                 >
                   {p === "All" ? "All Time" : p}
                 </button>
@@ -871,10 +947,15 @@ export default function SalesAnalyticsPage() {
       {/* ── DATA DETAILS TABLE ── */}
       <div className="analytics-table-wrap anim-fade anim-delay-4">
         <div className="table-header-bar">
-          <h3 className="table-title">
-            {statusFilter === "All" ? "All Orders Log" : `${statusFilter} Orders Log`}
-            {statusFilter === "Delivered" && ` (${deliveredPeriod === "All" ? "All Time" : `Filtered: ${deliveredPeriod}`})`}
-          </h3>
+          <div>
+            <h3 className="table-title">
+              {statusFilter === "All" ? "All Orders Log" : `${statusFilter} Orders Log`}
+              {statusFilter === "Delivered" && ` (${deliveredPeriod === "All" ? "All Time" : `Filtered: ${deliveredPeriod}`})`}
+            </h3>
+            <p style={{ fontSize: "11px", color: "var(--text2)", margin: "2px 0 0" }}>
+              Click any order row to open it in Orders
+            </p>
+          </div>
           <span style={{ fontSize: "12px", color: "var(--text2)" }}>
             Showing <strong>{statusFilter === "Delivered" ? periodDeliveredOrders.length : filteredByStatus.length}</strong> record(s)
           </span>
@@ -905,9 +986,31 @@ export default function SalesAnalyticsPage() {
                 {(statusFilter === "Delivered" ? periodDeliveredOrders : filteredByStatus).map((o) => {
                   const status = o.status || "Pending";
                   const badge = STATUS_BADGES[status] || STATUS_BADGES.Pending;
+                  const targetOrderId = o.orderId || o.docId;
+                  const openOrderInOrdersPage = () => {
+                    router.push(`/admin/dashboard/orders?orderId=${encodeURIComponent(targetOrderId)}`);
+                  };
                   return (
-                    <tr key={o.docId}>
-                      <td style={{ fontWeight: "700", color: "var(--accent)" }}>{o.orderId}</td>
+                    <tr
+                      key={o.docId}
+                      className="analytics-order-row"
+                      onClick={openOrderInOrdersPage}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          openOrderInOrdersPage();
+                        }
+                      }}
+                      tabIndex={0}
+                      role="link"
+                      title={`Open ${targetOrderId} in Orders`}
+                    >
+                      <td>
+                        <span className="analytics-order-ref">
+                          {o.orderId || o.docId}
+                          <span className="analytics-order-arrow" aria-hidden="true">↗</span>
+                        </span>
+                      </td>
                       <td style={{ color: "var(--text)" }}>
                         {o.createdAt ? new Date(o.createdAt).toLocaleString() : "—"}
                       </td>

@@ -9,6 +9,11 @@ import CardDescription from "../components/CardDescription";
 import { useCatalogPageContent } from "../../lib/cms";
 import { SectionLayoutRenderer } from "@/lib/pageBuilder/sectionLayout";
 import FrameLoader from "../components/FrameLoader";
+import {
+  isBoardGameCategory,
+  isBuiltInCategory,
+  buildCustomCategorySections,
+} from "@/lib/catalogCategories";
 
 // Persistent Cart LocalStorage Helpers
 const getCart = () => {
@@ -32,6 +37,7 @@ export default function CatalogPage() {
 
   const [cartOpen, setCartOpen] = useState(false);
   const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [lightOn, setLightOn] = useState(true);
 
   // Carousel slider indices
@@ -40,6 +46,7 @@ export default function CatalogPage() {
   const [portraitIndex, setPortraitIndex] = useState(0);
   const [landscapeIndex, setLandscapeIndex] = useState(0);
   const [boardGamesIndex, setBoardGamesIndex] = useState(0);
+  const [customCategoryIndices, setCustomCategoryIndices] = useState({});
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -49,10 +56,10 @@ export default function CatalogPage() {
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
 
-  // Fetch products from Firebase
+  // Fetch products and categories from Firebase
   useEffect(() => {
     const framesRef = ref(db, "frames");
-    const unsub = onValue(framesRef, (snapshot) => {
+    const unsubFrames = onValue(framesRef, (snapshot) => {
       const data = snapshot.val();
       if (data) {
         const framesList = Object.entries(data).map(([key, val]) => ({
@@ -64,7 +71,27 @@ export default function CatalogPage() {
         setProducts([]);
       }
     });
-    return () => unsub();
+
+    const categoriesRef = ref(db, "categories");
+    const unsubCategories = onValue(categoriesRef, (snapshot) => {
+      const data = snapshot.val();
+      if (data) {
+        setCategories(
+          Object.entries(data).map(([key, val]) => ({
+            docId: key,
+            name: val?.name || "",
+            description: val?.description || "",
+          }))
+        );
+      } else {
+        setCategories([]);
+      }
+    });
+
+    return () => {
+      unsubFrames();
+      unsubCategories();
+    };
   }, []);
 
   // Cart synchronization
@@ -122,13 +149,10 @@ export default function CatalogPage() {
   const isFeatured = (p) => !!(p && p.featured);
 
   // Categorize products
-  const isBoardGame = (p) => {
-    const cat = p?.category || "";
-    return cat.toLowerCase().includes("board game");
-  };
+  const isBoardGame = (p) => isBoardGameCategory(p?.category);
 
   // Featured frames lead every row, not just their own section — a studio pick
-  // should be the first thing seen in Portrait, Landscape and Board Games too.
+  // should be the first thing seen in Portrait, Landscape, Board Games and custom categories too.
   // Stable: everything else keeps the order it came back from Firebase in.
   const featuredFirst = (list) => [
     ...list.filter(p => isFeatured(p)),
@@ -137,32 +161,29 @@ export default function CatalogPage() {
 
   const featuredProducts = products.filter(p => isFeatured(p));
   const newArrivalsProducts = featuredFirst(products.filter(p => isNewArrival(p)));
-  const portraitProducts = featuredFirst(products.filter(p => !isBoardGame(p) && p.orientation !== "landscape"));
-  const landscapeProducts = featuredFirst(products.filter(p => !isBoardGame(p) && p.orientation === "landscape"));
+  const portraitProducts = featuredFirst(
+    products.filter(p => !isBoardGame(p) && isBuiltInCategory(p.category) && p.orientation !== "landscape")
+  );
+  const landscapeProducts = featuredFirst(
+    products.filter(p => !isBoardGame(p) && isBuiltInCategory(p.category) && p.orientation === "landscape")
+  );
   const boardGamesProducts = featuredFirst(products.filter(p => isBoardGame(p)));
+  const customCategorySections = buildCustomCategorySections(categories, products, featuredFirst);
 
   const itemsPerPage = isMobile ? 1 : 3;
 
+  const getCarouselTranslation = (idx) => (
+    isMobile
+      ? `calc(-${idx} * (100% + 24px))`
+      : `calc(-${idx} * (100% / 3 + 8px))`
+  );
+
   // Translation values
-  const featuredTranslation = isMobile
-    ? `calc(-${featuredIndex} * (100% + 24px))`
-    : `calc(-${featuredIndex} * (100% / 3 + 8px))`;
-
-  const newArrivalsTranslation = isMobile
-    ? `calc(-${newArrivalsIndex} * (100% + 24px))`
-    : `calc(-${newArrivalsIndex} * (100% / 3 + 8px))`;
-
-  const portraitTranslation = isMobile
-    ? `calc(-${portraitIndex} * (100% + 24px))`
-    : `calc(-${portraitIndex} * (100% / 3 + 8px))`;
-
-  const landscapeTranslation = isMobile
-    ? `calc(-${landscapeIndex} * (100% + 24px))`
-    : `calc(-${landscapeIndex} * (100% / 3 + 8px))`;
-
-  const boardGamesTranslation = isMobile
-    ? `calc(-${boardGamesIndex} * (100% + 24px))`
-    : `calc(-${boardGamesIndex} * (100% / 3 + 8px))`;
+  const featuredTranslation = getCarouselTranslation(featuredIndex);
+  const newArrivalsTranslation = getCarouselTranslation(newArrivalsIndex);
+  const portraitTranslation = getCarouselTranslation(portraitIndex);
+  const landscapeTranslation = getCarouselTranslation(landscapeIndex);
+  const boardGamesTranslation = getCarouselTranslation(boardGamesIndex);
 
   const renderProductCard = (p) => {
     const isLandscape = p.orientation === "landscape";
@@ -290,7 +311,11 @@ export default function CatalogPage() {
         <div className="product-info">
           <div className="product-header-row">
             <h3 className="product-name">{p.name}</h3>
-            <span className="product-price">{p.price}</span>
+            <span className="product-price">
+              {/^\d+(\.\d+)?$/.test(String(p.price || "").trim())
+                ? `Rs. ${Math.round(parseFloat(p.price)).toLocaleString()}`
+                : p.price}
+            </span>
           </div>
           <CardDescription desc={p.desc} />
         </div>
@@ -860,6 +885,68 @@ export default function CatalogPage() {
                   </div>
                 </div>
               )}
+
+              {/* DYNAMIC CUSTOM CATEGORIES (automatically shown whenever an admin-created category has products) */}
+              {customCategorySections.map((section) => {
+                const maxIdx = Math.max(0, section.products.length - itemsPerPage);
+                const currentIdx = Math.min(customCategoryIndices[section.slug] || 0, maxIdx);
+                const translation = getCarouselTranslation(currentIdx);
+                return (
+                  <div className="carousel-section" key={section.slug}>
+                    <div className="carousel-section-header">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                        <h2 className="carousel-section-title">{section.name}</h2>
+                        <a href={`/catalog/${encodeURIComponent(section.slug)}`} className="carousel-view-all-link">
+                          View All &rarr;
+                        </a>
+                      </div>
+                      <p className="carousel-section-desc">{section.description}</p>
+                    </div>
+                    <div className="carousel-row">
+                      <div className="carousel-viewport-wrapper">
+                        {currentIdx > 0 && (
+                          <button
+                            className="carousel-arrow carousel-arrow-prev"
+                            onClick={() =>
+                              setCustomCategoryIndices((prev) => ({
+                                ...prev,
+                                [section.slug]: Math.max(0, (prev[section.slug] || 0) - 1),
+                              }))
+                            }
+                          >
+                            &larr;
+                          </button>
+                        )}
+                        <div className="carousel-viewport">
+                          <div className="carousel-track" style={{ transform: `translateX(${translation})` }}>
+                            {section.products.map((p) => (
+                              <div className="carousel-slide" key={p.id}>
+                                {renderProductCard(p)}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        {currentIdx < section.products.length - itemsPerPage && (
+                          <button
+                            className="carousel-arrow carousel-arrow-next"
+                            onClick={() =>
+                              setCustomCategoryIndices((prev) => ({
+                                ...prev,
+                                [section.slug]: Math.min(
+                                  section.products.length - itemsPerPage,
+                                  (prev[section.slug] || 0) + 1
+                                ),
+                              }))
+                            }
+                          >
+                            &rarr;
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -2089,7 +2176,7 @@ export default function CatalogPage() {
           {cartItems.length === 0 ? (
             <div className="cart-empty">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="cart-empty-icon">
-                <path fillRule="evenodd" d="M7.5 6v.75H5.513c-.96 0-1.764.724-1.865 1.679l-1.263 12A1.875 1.875 0 0 0 4.25 22.5h15.5a1.875 1.875 0 0 0 1.865-2.071l-1.263-12a1.875 1.875 0 0 0-1.865-1.679H16.5V6a4.5 4.5 0 1 0-9 0ZM12 3a3 3 0 0 0-3 3v.75h6V6a3 3 0 0 0-3-3Zm-3 8.25a.75.75 0 1 0 0-1.5.75 0 0 0 0 1.5Zm6 0a.75.75 0 1 0 0-1.5.75 0 0 0 0 1.5Z" clipRule="evenodd" />
+                <path fillRule="evenodd" d="M7.5 6v.75H5.513c-.96 0-1.764.724-1.865 1.679l-1.263 12A1.875 1.875 0 0 0 4.25 22.5h15.5a1.875 1.875 0 0 0 1.865-2.071l-1.263-12a1.875 1.875 0 0 0-1.865-1.679H16.5V6a4.5 4.5 0 1 0-9 0ZM12 3a3 3 0 0 0-3 3v.75h6V6a3 3 0 0 0-3-3Zm-3 8.25a0.75 0.75 0 1 0 0-1.5 0.75 0.75 0 0 0 0 1.5Zm6 0a0.75 0.75 0 1 0 0-1.5 0.75 0.75 0 0 0 0 1.5Z" clipRule="evenodd" />
               </svg>
               <p>Your shopping cart is empty.</p>
               <button className="btn-nav-primary" style={{ marginTop: "16px" }} onClick={() => setCartOpen(false)}>
