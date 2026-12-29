@@ -5,6 +5,7 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { useTermsContent } from "../../lib/cms";
 import { SectionLayoutRenderer } from "@/lib/pageBuilder/sectionLayout";
+import { isRichHtml, sanitizePolicyHtml } from "@/lib/googleMapsEmbed";
 
 // Persistent Cart LocalStorage Helpers
 const getCart = () => {
@@ -427,9 +428,16 @@ export default function TermsPage() {
             <p className="last-updated">{termsCms?.lastUpdated || "Last updated: July 2026"}</p>
             
             {termsCms?.content ? (
-              <div style={{ whiteSpace: "pre-line", lineHeight: "1.8", color: "var(--text2)", fontSize: "15px" }}>
-                {termsCms.content}
-              </div>
+              isRichHtml(termsCms.content) ? (
+                <div
+                  className="policy-rich-content"
+                  dangerouslySetInnerHTML={{ __html: sanitizePolicyHtml(termsCms.content) }}
+                />
+              ) : (
+                <div style={{ whiteSpace: "pre-line", lineHeight: "1.8", color: "var(--text2)", fontSize: "15px" }}>
+                  {termsCms.content}
+                </div>
+              )
             ) : termsCms?.sections && termsCms.sections.length > 0 ? (
               termsCms.sections.map((sec, idx) => (
                 <div key={idx} style={{ marginBottom: "24px" }}>
@@ -517,6 +525,14 @@ export default function TermsPage() {
           gap: 24px;
         }
         
+        .policy-text h1 {
+          font-family: var(--font-display);
+          font-size: 28px;
+          color: var(--accent);
+          margin-top: 26px;
+          margin-bottom: 14px;
+          line-height: 1.25;
+        }
         .policy-text h2 {
           font-family: var(--font-display);
           font-size: 20px;
@@ -525,6 +541,49 @@ export default function TermsPage() {
           margin-bottom: 12px;
           border-bottom: 1px solid var(--border);
           padding-bottom: 6px;
+        }
+        .policy-text h3 {
+          font-family: var(--font-display);
+          font-size: 17px;
+          color: #E8D48B;
+          margin-top: 18px;
+          margin-bottom: 10px;
+        }
+        .policy-text h4 {
+          font-family: var(--font-display);
+          font-size: 14px;
+          color: var(--text);
+          text-transform: uppercase;
+          letter-spacing: 0.06em;
+          margin-top: 16px;
+          margin-bottom: 8px;
+        }
+        .policy-text ol {
+          padding-left: 24px;
+          margin-bottom: 16px;
+        }
+        .policy-text ol li {
+          font-size: 14px;
+          line-height: 1.7;
+          color: var(--text2);
+          margin-bottom: 8px;
+        }
+        .policy-text blockquote {
+          border-left: 3px solid var(--accent);
+          margin: 16px 0;
+          padding: 10px 16px;
+          background: rgba(201, 168, 76, 0.06);
+          color: var(--text);
+          font-style: italic;
+        }
+        .policy-text hr {
+          border: none;
+          border-top: 1px solid var(--border);
+          margin: 22px 0;
+        }
+        .policy-text a {
+          color: var(--accent);
+          text-decoration: underline;
         }
         
         .policy-text p {

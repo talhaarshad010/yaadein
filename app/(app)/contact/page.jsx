@@ -7,6 +7,7 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { useContactPageContent } from "../../lib/cms";
 import { SectionLayoutRenderer } from "@/lib/pageBuilder/sectionLayout";
+import { resolveGoogleMapsEmbed } from "@/lib/googleMapsEmbed";
 
 // Persistent Cart LocalStorage Helpers
 const getCart = () => {
@@ -27,24 +28,14 @@ const saveCart = (cart) => {
 export default function ContactPage() {
   const { data: contactCms } = useContactPageContent();
 
-  // Where the studio map points, in order of precedence:
-  //   1. a full embed URL pasted into the CMS (advanced override)
-  //   2. latitude / longitude from the CMS
-  //   3. the studio's default location
-  // Coordinates are the usual case, so a wrong address no longer means editing code.
-  const studioMapSrc = (() => {
-    const custom = String(contactCms?.mapEmbedUrl || "").trim();
-    if (custom) return custom;
-
-    const lat = parseFloat(contactCms?.mapLat);
-    const lng = parseFloat(contactCms?.mapLng);
-    const zoom = parseInt(contactCms?.mapZoom, 10);
-    if (Number.isFinite(lat) && Number.isFinite(lng)) {
-      const z = Number.isFinite(zoom) ? Math.min(21, Math.max(1, zoom)) : 15;
-      return `https://maps.google.com/maps?q=${lat},${lng}&t=&z=${z}&ie=UTF8&iwloc=&output=embed`;
-    }
-    return "https://maps.google.com/maps?q=Johar%20Town,%20Lahore,%20Pakistan&t=&z=14&ie=UTF8&iwloc=&output=embed";
-  })();
+  // Where the studio map points — automatically handles full <iframe> embeds,
+  // standard Google Maps URLs, coordinates, addresses, or lat/lng fields.
+  const studioMapSrc = resolveGoogleMapsEmbed(
+    contactCms?.mapEmbedUrl,
+    contactCms?.mapLat,
+    contactCms?.mapLng,
+    contactCms?.mapZoom
+  ).src;
   const [cartItems, setCartItems] = useState([]);
 
   const [cartOpen, setCartOpen] = useState(false);
