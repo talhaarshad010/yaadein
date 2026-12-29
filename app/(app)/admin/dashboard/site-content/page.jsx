@@ -13,12 +13,79 @@ import SectionButtonsEditor from "./SectionButtonsEditor";
 import SocialFeedEditor from "./SocialFeedEditor";
 import FramePhotoPicker from "./FramePhotoPicker";
 import NavMenuEditor from "./NavMenuEditor";
+import RichTextEditor from "./RichTextEditor";
 import {
   DEFAULT_HEADER_LINKS,
   BUILTIN_PAGE_OPTIONS,
   normalizeNavTree,
 } from "@/lib/navigationDefaults";
 import { getCategoryRouteSlug } from "@/lib/catalogCategories";
+import { resolveGoogleMapsEmbed } from "@/lib/googleMapsEmbed";
+
+const DEFAULT_PRIVACY_TEMPLATE = `<p>At <strong>Yaadein</strong>, we value your privacy and are committed to protecting the personal information you share with us. This Privacy Policy explains how we collect, store, and process your details when you browse our website or place a custom framing order.</p>
+<h2>1. Information We Collect</h2>
+<p>We collect details you provide to us directly through forms and checkout flows on our studio platform:</p>
+<ul>
+  <li><strong>Contact &amp; Delivery Information:</strong> Full name, email address, phone number, and street address provided during checkout or contact form submission.</li>
+  <li><strong>Uploaded Photographs &amp; Artwork:</strong> Custom digital photographs uploaded to our frame customizer or restoration services. These files are used strictly to print, restore, or frame your order.</li>
+  <li><strong>Order &amp; Payment References:</strong> Payment method selections and uploaded transfer receipts used solely to verify your order.</li>
+</ul>
+<h2>2. How We Use Your Information</h2>
+<ul>
+  <li>To handcraft, print, assemble, and deliver your custom picture frames and artwork.</li>
+  <li>To coordinate insured delivery with our courier partners across Pakistan.</li>
+  <li>To share real-time order updates via WhatsApp, phone, or email.</li>
+  <li>To respond to customer queries, custom size quotes, and support requests.</li>
+</ul>
+<h2>3. Data Security &amp; Photo Confidentiality</h2>
+<p>Your order details are stored securely using Firebase cloud infrastructure, and uploaded photographs are hosted privately via Cloudinary strictly for printing and restoration work. We never sell, rent, or share your personal data or family photographs with third-party marketers.</p>
+<h2>4. Contact Us About Privacy</h2>
+<p>If you would like us to remove your uploaded photographs or update your personal details after order completion, please email us at <strong>support@yaadein.com</strong>.</p>`;
+
+const DEFAULT_REFUND_TEMPLATE = `<p>At <strong>Yaadein</strong>, every photo frame, Nikkah Nama mount, and restored print is custom-crafted by hand to your exact dimensions and preferences. Please review our refund, return, and replacement policy below.</p>
+<h2>1. Custom &amp; Made-to-Order Items</h2>
+<p>Because each frame and print is built specifically to your chosen size, frame profile, orientation, and uploaded artwork, we are unable to offer returns, exchanges, or refunds for changes of mind or customer-entered customization errors once production begins.</p>
+<h2>2. Damaged or Defective Deliveries</h2>
+<p>We package every order with multi-layer protective wrapping. In the rare event that your frame arrives damaged in transit or contains a craftsmanship defect, we will build and ship a <strong>free replacement</strong>.</p>
+<h3>How to Request a Free Replacement</h3>
+<ul>
+  <li>Inspect your parcel carefully upon delivery.</li>
+  <li>Take clear photos of the outer transit box, packaging damage, and the affected area of the frame.</li>
+  <li>Send the photos along with your Order Reference ID (e.g. <strong>FS-XXXXXX</strong>) to <strong>support@yaadein.com</strong> or via WhatsApp within <strong>48 hours of delivery</strong>.</li>
+</ul>
+<h2>3. Incorrect Order Received</h2>
+<p>If you receive a different frame style, size, or item than what you ordered, notify our studio right away and we will arrange a priority replacement at no additional charge.</p>
+<h2>4. Order Cancellations</h2>
+<p>Orders may be cancelled or modified within <strong>12 hours</strong> of placement, provided crafting or printing has not yet started. Approved refunds are processed back to your original EasyPaisa, JazzCash, or bank account within 5–7 business days.</p>`;
+
+const DEFAULT_TERMS_TEMPLATE = `<p>Welcome to <strong>Yaadein</strong>. By accessing our website, placing an order for custom picture frames, or using our photo restoration and editing services, you agree to be bound by the following Terms &amp; Conditions.</p>
+<h2>1. Product Customization &amp; Natural Materials</h2>
+<p>Our online studio preview provides an accurate visual representation of your framed print. Because our frames are crafted from natural solid woods and hand-finished mouldings, subtle variations in wood grain, texture, and tone are normal and make every piece unique.</p>
+<p>Before placing an order, customers are responsible for verifying their selected size, orientation, frame style, delivery address, and uploaded image resolution.</p>
+<h2>2. Pricing &amp; Payment Verification</h2>
+<ul>
+  <li>All prices are listed in Pakistani Rupees (PKR).</li>
+  <li>We accept prepaid transfers via <strong>EasyPaisa</strong>, <strong>JazzCash</strong>, and <strong>Bank Transfer</strong>.</li>
+  <li>Crafting begins once your payment receipt is verified by our studio team. Unverified orders may be cancelled after 48 hours.</li>
+</ul>
+<h2>3. Production &amp; Delivery Timeline</h2>
+<p>Standard production and nationwide delivery typically take <strong>7–14 business days</strong>, depending on custom sizing, restoration complexity, and courier transit times. While we strive to meet every target date, third-party courier delays are outside our direct control.</p>
+<h2>4. Intellectual Property &amp; Uploaded Artwork</h2>
+<p>By uploading photographs or documents to Yaadein, you confirm that you have the right to reproduce and print them. All website designs, branding, and custom frame showcases remain the property of Yaadein.</p>
+<h2>5. Contact &amp; Support</h2>
+<p>For questions regarding these Terms &amp; Conditions, please reach out to our team at <strong>support@yaadein.com</strong> or visit our <a href="/contact">Contact Page</a>.</p>`;
+
+const sectionsToHtml = (sections, introText = "") => {
+  const parts = [];
+  if (introText) parts.push(`<p>${introText}</p>`);
+  if (Array.isArray(sections)) {
+    sections.forEach((sec) => {
+      if (sec?.title) parts.push(`<h2>${sec.title}</h2>`);
+      if (sec?.content) parts.push(`<p>${String(sec.content).replace(/\n/g, "<br/>")}</p>`);
+    });
+  }
+  return parts.join("\n");
+};
 
 const CLOUDINARY_CLOUD = "hpikhwjw";
 const CLOUDINARY_PRESET = "ml_default";
@@ -390,10 +457,13 @@ export default function AdminSiteContentPage() {
     mapEmbedUrl: "",
   });
 
-  // 6. POLICY PAGES
-  const [privacyContent, setPrivacyContent] = useState("");
-  const [refundContent, setRefundContent] = useState("");
-  const [termsContent, setTermsContent] = useState("");
+  // 6. POLICY PAGES (Rich HTML content + Last Updated line — pre-populated with formatted dummy policies)
+  const [privacyContent, setPrivacyContent] = useState(DEFAULT_PRIVACY_TEMPLATE);
+  const [privacyLastUpdated, setPrivacyLastUpdated] = useState("Last updated: December 2026");
+  const [refundContent, setRefundContent] = useState(DEFAULT_REFUND_TEMPLATE);
+  const [refundLastUpdated, setRefundLastUpdated] = useState("Last updated: December 2026");
+  const [termsContent, setTermsContent] = useState(DEFAULT_TERMS_TEMPLATE);
+  const [termsLastUpdated, setTermsLastUpdated] = useState("Last updated: December 2026");
 
   // 7. HEADER & FOOTER NAVIGATION
   const [navigation, setNavigation] = useState({
@@ -576,23 +646,38 @@ export default function AdminSiteContentPage() {
       })
     );
 
-    // 6. Policy Pages
+    // 6. Policy Pages (preserve saved HTML, convert legacy sections, or keep dummy policy ready to edit)
     unsubs.push(
       onValue(ref(db, "site_content/privacy-policy-page"), (snap) => {
         const val = snap.val();
-        if (val) setPrivacyContent(val.content || val.detailedText || "");
+        if (val) {
+          const saved = String(val.content || val.detailedText || "").trim();
+          const legacyHtml = sectionsToHtml(val.sections, val.introText);
+          setPrivacyContent(saved || legacyHtml || DEFAULT_PRIVACY_TEMPLATE);
+          if (val.lastUpdated) setPrivacyLastUpdated(val.lastUpdated);
+        }
       })
     );
     unsubs.push(
       onValue(ref(db, "site_content/refund-policy-page"), (snap) => {
         const val = snap.val();
-        if (val) setRefundContent(val.content || val.detailedText || "");
+        if (val) {
+          const saved = String(val.content || val.detailedText || "").trim();
+          const legacyHtml = sectionsToHtml(val.sections, val.introText);
+          setRefundContent(saved || legacyHtml || DEFAULT_REFUND_TEMPLATE);
+          if (val.lastUpdated) setRefundLastUpdated(val.lastUpdated);
+        }
       })
     );
     unsubs.push(
       onValue(ref(db, "site_content/terms-page"), (snap) => {
         const val = snap.val();
-        if (val) setTermsContent(val.content || val.detailedText || "");
+        if (val) {
+          const saved = String(val.content || val.detailedText || "").trim();
+          const legacyHtml = sectionsToHtml(val.sections, val.introText);
+          setTermsContent(saved || legacyHtml || DEFAULT_TERMS_TEMPLATE);
+          if (val.lastUpdated) setTermsLastUpdated(val.lastUpdated);
+        }
       })
     );
 
@@ -1748,10 +1833,46 @@ export default function AdminSiteContentPage() {
 
             <div>
               <label style={{ display: "block", fontSize: 12, color: "var(--text2)", marginBottom: 4 }}>Google Maps Embed URL (optional override)</label>
-              <input type="text" value={contactPage.mapEmbedUrl || ""} onChange={(e) => setContactPage({ ...contactPage, mapEmbedUrl: e.target.value })} placeholder="Leave blank to use the coordinates above" style={{ width: "100%", background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 10, borderRadius: 6 }} />
-              <p style={{ fontSize: 11, color: "var(--text2)", opacity: 0.75, marginTop: 6 }}>
-                Tip: right-click your studio in Google Maps and choose the coordinates at the top of the menu to copy them.
+              <input
+                type="text"
+                value={contactPage.mapEmbedUrl || ""}
+                onChange={(e) => setContactPage({ ...contactPage, mapEmbedUrl: e.target.value })}
+                placeholder="Paste Google Maps Embed HTML (<iframe>), Embed URL, full Maps URL, coordinates, or address"
+                style={{ width: "100%", background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 10, borderRadius: 6 }}
+              />
+              <p style={{ fontSize: 11, color: "var(--text2)", opacity: 0.78, marginTop: 6, lineHeight: 1.5 }}>
+                Supports: Google Maps <strong>Share → Embed a map</strong> HTML (<code>&lt;iframe ...&gt;</code>), direct embed URLs, standard browser Google Maps URLs, <code>lat, lng</code> coordinates, or a street address. Leave blank to use the Latitude &amp; Longitude above.
               </p>
+
+              {(() => {
+                const resolvedMap = resolveGoogleMapsEmbed(
+                  contactPage.mapEmbedUrl,
+                  contactPage.mapLat,
+                  contactPage.mapLng,
+                  contactPage.mapZoom
+                );
+                return (
+                  <div style={{ marginTop: 12 }}>
+                    {resolvedMap.warning && (
+                      <div style={{ background: "rgba(255, 175, 56, 0.12)", border: "1px solid rgba(255, 175, 56, 0.4)", color: "#FFAF38", padding: "10px 12px", borderRadius: 8, fontSize: 12, lineHeight: 1.5, marginBottom: 10 }}>
+                        ⚠️ {resolvedMap.warning}
+                      </div>
+                    )}
+                    <div style={{ fontSize: 10.5, color: "var(--text2)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>
+                      Live Map Preview
+                    </div>
+                    <div style={{ width: "100%", height: 220, borderRadius: 10, overflow: "hidden", border: "1px solid var(--border)", background: "#0A0806" }}>
+                      <iframe
+                        src={resolvedMap.src}
+                        title="Google Maps Preview"
+                        style={{ width: "100%", height: "100%", border: 0 }}
+                        loading="lazy"
+                        referrerPolicy="no-referrer-when-downgrade"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div>
@@ -1771,16 +1892,27 @@ export default function AdminSiteContentPage() {
       {/* TAB 6: PRIVACY POLICY */}
       {activeTab === "privacy" && (
         <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: 24 }}>
-          <h3 style={{ fontSize: 18, color: "var(--accent)", marginBottom: 12 }}>Privacy Policy Editor (/privacy-policy)</h3>
-          <textarea
+          <h3 style={{ fontSize: 18, color: "var(--accent)", marginBottom: 14 }}>Privacy Policy Editor (/privacy-policy)</h3>
+          <div style={{ marginBottom: 14, maxWidth: 360 }}>
+            <label style={{ display: "block", fontSize: 12, color: "var(--text2)", marginBottom: 4 }}>Last Updated Label</label>
+            <input
+              type="text"
+              value={privacyLastUpdated}
+              onChange={(e) => setPrivacyLastUpdated(e.target.value)}
+              placeholder="Last updated: December 2026"
+              style={{ width: "100%", background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 9, borderRadius: 6, fontSize: 13 }}
+            />
+          </div>
+          <RichTextEditor
+            key="privacy-policy-editor"
             value={privacyContent}
-            onChange={(e) => setPrivacyContent(e.target.value)}
-            rows={15}
-            style={{ width: "100%", background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 14, borderRadius: 8, fontSize: 14, lineHeight: 1.6 }}
+            onChange={setPrivacyContent}
+            placeholder="Write your Privacy Policy with headings, font sizes, lists, links..."
+            defaultTemplate={DEFAULT_PRIVACY_TEMPLATE}
           />
           <div style={{ marginTop: 16 }}>
             <button
-              onClick={() => handleSaveSection("site_content/privacy-policy-page", { title: "Privacy Policy", content: privacyContent }, "Privacy Policy")}
+              onClick={() => handleSaveSection("site_content/privacy-policy-page", { title: "Privacy Policy", lastUpdated: privacyLastUpdated, content: privacyContent }, "Privacy Policy")}
               disabled={saving}
               style={{ background: "var(--accent)", color: "#000", border: "none", padding: "12px 28px", borderRadius: 8, fontWeight: 700, cursor: "pointer" }}
             >
@@ -1793,16 +1925,27 @@ export default function AdminSiteContentPage() {
       {/* TAB 7: REFUND POLICY */}
       {activeTab === "refund" && (
         <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: 24 }}>
-          <h3 style={{ fontSize: 18, color: "var(--accent)", marginBottom: 12 }}>Refund Policy Editor (/refund-policy)</h3>
-          <textarea
+          <h3 style={{ fontSize: 18, color: "var(--accent)", marginBottom: 14 }}>Refund Policy Editor (/refund-policy)</h3>
+          <div style={{ marginBottom: 14, maxWidth: 360 }}>
+            <label style={{ display: "block", fontSize: 12, color: "var(--text2)", marginBottom: 4 }}>Last Updated Label</label>
+            <input
+              type="text"
+              value={refundLastUpdated}
+              onChange={(e) => setRefundLastUpdated(e.target.value)}
+              placeholder="Last updated: December 2026"
+              style={{ width: "100%", background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 9, borderRadius: 6, fontSize: 13 }}
+            />
+          </div>
+          <RichTextEditor
+            key="refund-policy-editor"
             value={refundContent}
-            onChange={(e) => setRefundContent(e.target.value)}
-            rows={15}
-            style={{ width: "100%", background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 14, borderRadius: 8, fontSize: 14, lineHeight: 1.6 }}
+            onChange={setRefundContent}
+            placeholder="Write your Refund Policy with headings, font sizes, lists, links..."
+            defaultTemplate={DEFAULT_REFUND_TEMPLATE}
           />
           <div style={{ marginTop: 16 }}>
             <button
-              onClick={() => handleSaveSection("site_content/refund-policy-page", { title: "Refund Policy", content: refundContent }, "Refund Policy")}
+              onClick={() => handleSaveSection("site_content/refund-policy-page", { title: "Refund Policy", lastUpdated: refundLastUpdated, content: refundContent }, "Refund Policy")}
               disabled={saving}
               style={{ background: "var(--accent)", color: "#000", border: "none", padding: "12px 28px", borderRadius: 8, fontWeight: 700, cursor: "pointer" }}
             >
@@ -1815,16 +1958,27 @@ export default function AdminSiteContentPage() {
       {/* TAB 8: TERMS & CONDITIONS */}
       {activeTab === "terms" && (
         <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: 24 }}>
-          <h3 style={{ fontSize: 18, color: "var(--accent)", marginBottom: 12 }}>Terms &amp; Conditions Editor (/terms-and-conditions)</h3>
-          <textarea
+          <h3 style={{ fontSize: 18, color: "var(--accent)", marginBottom: 14 }}>Terms &amp; Conditions Editor (/terms-and-conditions)</h3>
+          <div style={{ marginBottom: 14, maxWidth: 360 }}>
+            <label style={{ display: "block", fontSize: 12, color: "var(--text2)", marginBottom: 4 }}>Last Updated Label</label>
+            <input
+              type="text"
+              value={termsLastUpdated}
+              onChange={(e) => setTermsLastUpdated(e.target.value)}
+              placeholder="Last updated: December 2026"
+              style={{ width: "100%", background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 9, borderRadius: 6, fontSize: 13 }}
+            />
+          </div>
+          <RichTextEditor
+            key="terms-policy-editor"
             value={termsContent}
-            onChange={(e) => setTermsContent(e.target.value)}
-            rows={15}
-            style={{ width: "100%", background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 14, borderRadius: 8, fontSize: 14, lineHeight: 1.6 }}
+            onChange={setTermsContent}
+            placeholder="Write your Terms & Conditions with headings, font sizes, lists, links..."
+            defaultTemplate={DEFAULT_TERMS_TEMPLATE}
           />
           <div style={{ marginTop: 16 }}>
             <button
-              onClick={() => handleSaveSection("site_content/terms-page", { title: "Terms & Conditions", content: termsContent }, "Terms & Conditions")}
+              onClick={() => handleSaveSection("site_content/terms-page", { title: "Terms & Conditions", lastUpdated: termsLastUpdated, content: termsContent }, "Terms & Conditions")}
               disabled={saving}
               style={{ background: "var(--accent)", color: "#000", border: "none", padding: "12px 28px", borderRadius: 8, fontWeight: 700, cursor: "pointer" }}
             >
