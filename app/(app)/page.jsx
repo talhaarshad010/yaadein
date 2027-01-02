@@ -4242,10 +4242,9 @@ export default function HomePage() {
   const isFeatured = (p) => !!(p && p.featured);
 
   const renderProductCard = (p) => {
-    const photo = framePhotoLayout(p, { isGame, isLandscape: isLandscape });
-
     const isLandscape = p.orientation === "landscape";
     const isGame = isBoardGame(p);
+    const photo = framePhotoLayout(p, { isGame, isLandscape });
 
     const getProductPreviewImage = (prod) => {
       if (prod.thumbnailUrl) return prod.thumbnailUrl;
