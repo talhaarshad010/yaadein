@@ -113,6 +113,7 @@ export function ProductGrid({ block, device, ctx }) {
   if (block.orientation && block.orientation !== "all") {
     list = list.filter((f) => (f.orientation || "portrait") === block.orientation);
   }
+  if (block.featuredOnly) list = list.filter((f) => f.featured);
   if (block.sort === "price-asc") list = [...list].sort((a, b) => parsePrice(a.price) - parsePrice(b.price));
   else if (block.sort === "price-desc") list = [...list].sort((a, b) => parsePrice(b.price) - parsePrice(a.price));
   else if (block.sort === "name") list = [...list].sort((a, b) => (a.name || "").localeCompare(b.name || ""));

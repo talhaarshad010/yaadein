@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { db } from "../../../../lib/firebase";
 import { ref, onValue, set, push, remove } from "firebase/database";
 import FrameLoader from "../../../components/FrameLoader";
+import { PHOTO_FITS } from "@/lib/framePhoto";
 import { normalizeFrameSizes, normalizeBottomCarousel } from "@/lib/catalogCategories";
 
 const AVAILABLE_FRAME_IMAGES = [
@@ -58,6 +59,7 @@ const INITIAL_FORM = {
   bottomCarouselImages: [],
   videoUrl: "", videoUrl2: "", videos: ["", ""],
   paddingTop: 0, paddingLeft: 0, paddingBottom: 0, paddingRight: 0, aspectRatio: 0.6667,
+  photoFit: "", photoZoom: 100, photoUseMargins: false,
   stock: 10,
   featured: false,
   sizes: [...DEFAULT_SIZES],
@@ -403,6 +405,9 @@ export default function FramesPage() {
         videoUrl: cleanedVideos[0] || "",
         videoUrl2: cleanedVideos[1] || "",
         sizes: normalizeFrameSizes(formData.sizes, DEFAULT_SIZES),
+        photoFit: formData.photoFit || "",
+        photoZoom: Math.min(200, Math.max(50, Number(formData.photoZoom) || 100)),
+        photoUseMargins: !!formData.photoUseMargins,
         stock: parseInt(formData.stock) || 0,
         featured: !!formData.featured,
         createdAt: formData.createdAt || Date.now()
@@ -606,6 +611,9 @@ export default function FramesPage() {
       "paddingBottom",
       "paddingLeft",
       "aspectRatio",
+      "photoFit",
+      "photoZoom",
+      "photoUseMargins",
       "stock",
       "featured",
       "sizes",
@@ -632,6 +640,9 @@ export default function FramesPage() {
         "9.03",
         "12.04",
         "0.6667",
+        "",
+        "100",
+        "false",
         "10",
         "false",
         '8x10:8" x 10":0|12x16:12" x 16":1500|16x20:16" x 20":4000|24x36:24" x 36":8000',
@@ -657,6 +668,9 @@ export default function FramesPage() {
         "7.06",
         "6.04",
         "1.5",
+        "",
+        "100",
+        "false",
         "10",
         "true",
         "",
@@ -760,6 +774,9 @@ export default function FramesPage() {
             else if (h === "paddingright") fd.paddingRight = parseFloat(v) || 0;
             else if (h === "paddingbottom") fd.paddingBottom = parseFloat(v) || 0;
             else if (h === "paddingleft") fd.paddingLeft = parseFloat(v) || 0;
+            else if (h === "photofit") fd.photoFit = /^(cover|contain|fill)$/i.test(v) ? v.toLowerCase() : "";
+            else if (h === "photozoom") fd.photoZoom = Math.min(200, Math.max(50, parseFloat(v) || 100));
+            else if (h === "photousemargins") fd.photoUseMargins = /^(1|true|yes|y)$/i.test(v);
             else if (h === "aspectratio") {
               const num = parseFloat(v);
               if (Number.isFinite(num) && num > 0) fd.aspectRatio = num;
@@ -1763,6 +1780,22 @@ export default function FramesPage() {
                   <div className="form-group"><label>Right</label><input required type="number" step="any" className="form-control" name="paddingRight" value={formData.paddingRight || 0} onChange={handleFormChange} /></div>
                   <div className="form-group"><label>Bottom</label><input required type="number" step="any" className="form-control" name="paddingBottom" value={formData.paddingBottom || 0} onChange={handleFormChange} /></div>
                   <div className="form-group"><label>Left</label><input required type="number" step="any" className="form-control" name="paddingLeft" value={formData.paddingLeft || 0} onChange={handleFormChange} /></div>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", marginTop: "16px", alignItems: "flex-end" }}>
+                  <div className="form-group" style={{ flex: "1 1 200px" }}>
+                    <label htmlFor="photoFit">Photo Fit</label>
+                    <select id="photoFit" className="form-control" name="photoFit" value={formData.photoFit || ""} onChange={handleFormChange}>
+                      {PHOTO_FITS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                  </div>
+                  <div className="form-group" style={{ flex: "1 1 200px" }}>
+                    <label htmlFor="photoZoom">Photo Size ({formData.photoZoom || 100}%)</label>
+                    <input id="photoZoom" type="range" min="50" max="200" step="5" name="photoZoom" value={formData.photoZoom || 100} onChange={handleFormChange} />
+                  </div>
+                  <label style={{ flex: "1 1 200px", display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", cursor: "pointer" }}>
+                    <input type="checkbox" checked={!!formData.photoUseMargins} onChange={(e) => setFormData((prev) => ({ ...prev, photoUseMargins: e.target.checked }))} />
+                    Keep photo inside the padding above
+                  </label>
                 </div>
               </div>
             </div>

@@ -8,6 +8,9 @@ import { db } from "../../lib/firebase";
 import BlockView from "../../lib/pageBuilder/BlockView";
 import { buildPageCss } from "../../lib/pageBuilder/styles";
 import FrameLoader from "../components/FrameLoader";
+import { BREAKPOINTS } from "../../lib/pageBuilder/schema";
+
+const TABLET_MAX = BREAKPOINTS.find((b) => b.id === "tablet").maxWidth;
 
 const normalizeIgUrl = (u) => {
   if (!u) return "";
@@ -558,11 +561,19 @@ export default function CustomRootPage({ params }) {
       {/* Main Blocks Content — rendered by the shared page-builder engine, so the
           published layout and the editor canvas come from one code path. */}
       <style dangerouslySetInnerHTML={{ __html: blocksCss }} />
+      {Number(settings.freeformHeight) > 0 && (
+        // Freeform blocks add no height; reserve it where they are freely placed.
+        <style dangerouslySetInnerHTML={{ __html: `@media (min-width: ${TABLET_MAX + 1}px) { .pb-page-main { min-height: ${Number(settings.freeformHeight)}px; } }` }} />
+      )}
       <main style={{ flex: 1, padding: "40px 20px 80px", maxWidth: settings.contentMaxWidth || "1200px", width: "100%", margin: "0 auto", position: "relative", zIndex: 10 }}>
         {blocksList.length > 0 ? (
-          blocksList.map((block, idx) => (
-            <BlockView key={block.id || idx} block={block} device="desktop" ctx={blockCtx} index={idx} />
-          ))
+          // Same origin as the editor canvas, so freely placed blocks land where
+          // they were dropped rather than being offset by the page padding.
+          <div className="pb-page-main" style={{ position: "relative" }}>
+            {blocksList.map((block, idx) => (
+              <BlockView key={block.id || idx} block={block} device="desktop" ctx={blockCtx} index={idx} />
+            ))}
+          </div>
         ) : (
           <div style={{ textAlign: "center", padding: "60px 20px" }}>
             <h2>{pageData.title}</h2>

@@ -509,6 +509,7 @@ export default function ServiceDetailPage({ params }) {
     // Admin-defined dropdown options; absent means fall back to the built-in list.
     sizeOptions: Array.isArray(cmsService?.sizeOptions) ? cmsService.sizeOptions : null,
     enableMultipleImages: cmsService?.enableMultipleImages !== undefined ? cmsService.enableMultipleImages : true,
+    enableNotes: !!cmsService?.enableNotes,
     enableNavigationButton: cmsService?.enableNavigationButton !== undefined ? cmsService.enableNavigationButton : true,
     gallery: fallbackService?.gallery || [
       { img: featuredImg, caption: "Custom Service Showcase" }
@@ -551,6 +552,7 @@ export default function ServiceDetailPage({ params }) {
   // Custom photo upload
   const [userUploadedImage, setUserUploadedImage] = useState(null);
   const fileInputRef = useRef(null);
+  const [serviceNotes, setServiceNotes] = useState("");
 
   // Active slide index for restoration swiper
   const [activeSlide, setActiveSlide] = useState(0);
@@ -907,7 +909,7 @@ export default function ServiceDetailPage({ params }) {
         : null,
       startingPrice: servicePriceNum,
       customer: { name, phone, email },
-      notes: quoteForm.notes.trim(),
+      notes: [service?.enableNotes ? serviceNotes.trim() : "", quoteForm.notes.trim()].filter(Boolean).join("\n"),
       photo: attachedPhoto,
     };
 
@@ -962,6 +964,8 @@ export default function ServiceDetailPage({ params }) {
       ? selectedCustomFrame.name
       : (sizeObj?.kind === "digital" ? "No Physical Frame (Digital Delivery)" : "Standard Studio Frame");
 
+    const itemNotes = service.enableNotes ? serviceNotes.trim() : "";
+
     const item = {
       id: `service-${slug}${selectedCustomFrame ? `-${selectedCustomFrame.id}` : ""}-${selectedSize}`,
       frameName: service.title,
@@ -970,12 +974,13 @@ export default function ServiceDetailPage({ params }) {
       size: `${sizeDisplay} • ${frameDisplay}`,
       orientation: "portrait",
       rotation: 0,
-      image: finalImage
+      image: finalImage,
+      ...(itemNotes ? { notes: itemNotes } : {})
     };
 
     const cart = getCart();
     const existingIndex = cart.findIndex(
-      (x) => x.id === item.id && x.size === item.size && x.image === item.image
+      (x) => x.id === item.id && x.size === item.size && x.image === item.image && (x.notes || "") === itemNotes
     );
 
     if (existingIndex > -1) {
@@ -3535,6 +3540,37 @@ export default function ServiceDetailPage({ params }) {
                       Remove Selected Frame
                     </button>
                   )}
+                </div>
+              )}
+
+              {/* Additional Notes (Conditionally enabled by admin) */}
+              {service.enableNotes && (
+                <div className="config-section">
+                  <label className="config-label" htmlFor="service-notes">
+                    Additional Notes <span style={{ opacity: 0.7, fontWeight: 400 }}>(Optional)</span>
+                  </label>
+                  <textarea
+                    id="service-notes"
+                    rows={3}
+                    maxLength={1000}
+                    value={serviceNotes}
+                    onChange={(e) => setServiceNotes(e.target.value)}
+                    placeholder="Anything our artists should know?"
+                    style={{
+                      width: "100%",
+                      boxSizing: "border-box",
+                      padding: "10px 14px",
+                      fontFamily: "var(--font-typewriter)",
+                      fontSize: "12px",
+                      lineHeight: 1.5,
+                      color: "#2c1e11",
+                      background: "rgba(255, 255, 255, 0.5)",
+                      border: "1px dashed rgba(139, 94, 60, 0.6)",
+                      borderRadius: "6px",
+                      outline: "none",
+                      resize: "vertical",
+                    }}
+                  />
                 </div>
               )}
 

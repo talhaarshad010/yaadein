@@ -13,6 +13,7 @@ import { useState, useEffect } from "react";
 import { ICON_LIBRARY, isContainerBlock } from "./schema";
 import { resolveValue, blockClassName } from "./styles";
 import { AppSection, APP_SECTION_TYPES } from "./AppSections";
+import { BeforeAfterBlock, PhotoUploadBlock, OrderNotesBlock } from "./InteractiveBlocks";
 import ReviewsSection from "../../app/(app)/components/ReviewsSection";
 import { useHomePageContent } from "../cms";
 
@@ -1188,6 +1189,8 @@ function BlockInner({ block, device, ctx, index }) {
       // editor there is nothing to mount, so show what it is and where it sits.
       const node = ctx.sectionNodes ? ctx.sectionNodes[block.sectionId] : null;
       if (node) return node;
+      // The page knows this section but has nothing to show in it right now.
+      if (ctx.sectionNodes && block.sectionId in ctx.sectionNodes) return null;
       const label = block.sectionLabel || block.sectionId || "Coded section";
       return (
         <div style={{ border: "1px dashed rgba(181,139,92,.5)", borderRadius: 12, background: "linear-gradient(160deg, rgba(181,139,92,.09), rgba(181,139,92,.02))", padding: "26px 22px", display: "flex", alignItems: "center", gap: 16 }}>
@@ -1206,6 +1209,15 @@ function BlockInner({ block, device, ctx, index }) {
     case "services-grid":
     case "category-tiles":
       return <AppSection block={block} device={device} ctx={ctx} />;
+
+    case "before-after":
+      return <BeforeAfterBlock block={block} isEditor={isEditor} />;
+
+    case "photo-upload":
+      return <PhotoUploadBlock block={block} isEditor={isEditor} />;
+
+    case "order-notes":
+      return <OrderNotesBlock block={block} isEditor={isEditor} />;
 
     case "ambient-blobs":
       return <AmbientBlobs block={block} device={device} />;

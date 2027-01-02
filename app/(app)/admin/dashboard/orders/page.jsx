@@ -360,6 +360,9 @@ export default function OrdersPage() {
                               }}>Live Image Link 🔗</a>
                             )}
                           </div>
+                          {item.notes && (
+                            <p style={{ fontSize: "12px", color: "var(--text)", margin: 0, lineHeight: 1.5, whiteSpace: "pre-line", overflowWrap: "anywhere" }}>📝 {item.notes}</p>
+                          )}
                         </div>
                       </div>
                     ))}

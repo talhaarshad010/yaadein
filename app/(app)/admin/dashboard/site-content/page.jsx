@@ -20,6 +20,7 @@ import {
   normalizeNavTree,
 } from "@/lib/navigationDefaults";
 import { getCategoryRouteSlug } from "@/lib/catalogCategories";
+import BrandLogoEditor from "./BrandLogoEditor";
 import { resolveGoogleMapsEmbed } from "@/lib/googleMapsEmbed";
 
 const DEFAULT_PRIVACY_TEMPLATE = `<p>At <strong>Yaadein</strong>, we value your privacy and are committed to protecting the personal information you share with us. This Privacy Policy explains how we collect, store, and process your details when you browse our website or place a custom framing order.</p>
@@ -448,7 +449,7 @@ export default function AdminSiteContentPage() {
     subtitle: "Have a custom framing request, bulk order, or photo restoration inquiry? We are here to assist.",
     addressLine1: "Yaadein Craft Studio, Gulberg III",
     addressLine2: "Lahore, Punjab, Pakistan",
-    phone1: "+92 300 1234567",
+    phone1: "",
     email: "team@yaadein.com",
     workingHours: "Monday – Saturday: 10:00 AM – 8:00 PM",
     mapLat: "",
@@ -1807,7 +1808,7 @@ export default function AdminSiteContentPage() {
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
               <div>
-                <label style={{ display: "block", fontSize: 12, color: "var(--text2)", marginBottom: 4 }}>Phone</label>
+                <label style={{ display: "block", fontSize: 12, color: "var(--text2)", marginBottom: 4 }}>Phone (leave empty to hide)</label>
                 <input type="text" value={contactPage.phone1 || ""} onChange={(e) => setContactPage({ ...contactPage, phone1: e.target.value })} style={{ width: "100%", background: "var(--surface2)", border: "1px solid var(--border)", color: "#fff", padding: 10, borderRadius: 6 }} />
               </div>
               <div>
@@ -2001,6 +2002,13 @@ export default function AdminSiteContentPage() {
           <h3 style={{ fontSize: 18, color: "var(--accent)", marginBottom: 20 }}>Navigation Bar &amp; Footer Manager</h3>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+            <BrandLogoEditor
+              navigation={navigation}
+              onChange={(patch) => setNavigation((prev) => ({ ...prev, ...patch }))}
+            />
+
+            <div style={{ height: 1, background: "var(--border)" }} />
+
             {/* Top Navigation Bar + Nested Tabs */}
             <NavMenuEditor
               links={navigation.headerLinks}

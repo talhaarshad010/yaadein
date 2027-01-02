@@ -52,6 +52,7 @@ import {
   duplicateBlockTree,
   flattenBlocks,
   containsBlock,
+  resolveValue,
 } from "../../../../../lib/pageBuilder/styles";
 import BlockView from "../../../../../lib/pageBuilder/BlockView";
 import Inspector from "../../../../../lib/pageBuilder/Inspector";
@@ -65,6 +66,9 @@ import {
   resolveHeaderLinks,
   toList,
 } from "@/lib/navigationDefaults";
+
+// In freeform these shrink to their content; everything else drops to half width.
+const FREEFORM_HUG_TYPES = new Set(["heading", "paragraph", "button", "button-group", "badge", "icon", "quote", "list", "light-switch", "social-icons", "stat"]);
 
 export const DEFAULT_PAGE_SETTINGS = {
   showHero: true,
@@ -85,6 +89,7 @@ export const DEFAULT_PAGE_SETTINGS = {
   backdropBlur: "0",
   showBlobs: true,
   contentMaxWidth: "1200px",
+  freeformHeight: 0,
 };
 
 // Starter layouts — each is a nested tree, so they double as worked examples.
@@ -180,6 +185,10 @@ export default function PageBuilder() {
   const [rightWidth, setRightWidth] = useState(340);
   const [focusMode, setFocusMode] = useState(false);
   const resizeRef = useRef(null);
+
+  // Freeform: drag a block anywhere on the canvas instead of reordering it.
+  const [freeform, setFreeform] = useState(false);
+  const freeDragRef = useRef(null);
 
   useEffect(() => {
     try {
@@ -428,11 +437,123 @@ export default function PageBuilder() {
     }
   };
 
+  const startFreeDrag = (block) => (e) => {
+    if (e.button !== 0 || e.target.closest(".pb-toolbar")) return;
+    e.preventDefault(); // no text selection or native image drag
+    e.stopPropagation(); // the innermost block is the one that moves
+    freeDragRef.current = { id: block.id, el: e.currentTarget, startX: e.clientX, startY: e.clientY, shiftX: 0, moved: false };
+  };
+
+  const dropFreeBlock = (drag, e) => {
+    const { el, id } = drag;
+    const parentEl = el.offsetParent || el.parentElement;
+    const block = findBlockById(pageBlocks, id);
+    if (!block || !parentEl) return;
+    const parentBlock = findParentOf(pageBlocks, id);
+    const margin = (side) => parseFloat(resolveValue(block, `margin${side}`, device)) || 0;
+    const left = el.offsetLeft + drag.shiftX + (e.clientX - drag.startX) - margin("Left");
+    const top = el.offsetTop + (e.clientY - drag.startY) - margin("Top");
+    const posX = Math.round(Math.max(0, Math.min(left, parentEl.clientWidth - Math.min(el.offsetWidth, parentEl.clientWidth))));
+    const posY = Math.round(Math.max(0, top));
+    // fit-content would shrink to the space left of the parent's edge and wrap the
+    // text; max-content keeps its size, still capped at the parent's width.
+    const chosen = drag.width || resolveValue(block, "boxWidth", device) || "fit-content";
+    const width = chosen === "fit-content" || chosen === "auto" ? "max-content" : chosen;
+    const placed = { positionMode: "absolute", posX, posY, boxWidth: width, maxWidth: resolveValue(block, "maxWidth", device) || "100%", boxAlign: "left" };
+    const flowWidth = resolveValue(block, "boxWidth", device) || "100%";
+
+    // Placing a block for one screen size must not fling it off a smaller one, so
+    // the next size down goes back to normal flow until it is placed there too.
+    const keepFlow = (layer = {}) =>
+      layer.positionMode ? layer : { ...layer, positionMode: "relative", posX: 0, posY: 0, boxWidth: layer.boxWidth || flowWidth };
+
+    const bottom = posY + el.offsetHeight + 24;
+    setPageBlocks((prev) => {
+      let next = updateBlockById(prev, id, (b) => {
+        if (device === "desktop") return { ...b, ...placed, tablet: keepFlow(b.tablet) };
+        if (device === "tablet") return { ...b, tablet: { ...b.tablet, ...placed }, mobile: keepFlow(b.mobile) };
+        return { ...b, mobile: { ...b.mobile, ...placed } };
+      });
+      // Absolute blocks add no height, so the container has to reserve it.
+      if (parentBlock && bottom > (parseFloat(resolveValue(parentBlock, "minHeight", device)) || 0)) {
+        next = updateBlockById(next, parentBlock.id, (b) => {
+          if (device === "desktop") return { ...b, minHeight: `${bottom}px`, tablet: { ...b.tablet, minHeight: b.tablet?.minHeight || b.minHeight || "0px" } };
+          if (device === "tablet") return { ...b, tablet: { ...b.tablet, minHeight: `${bottom}px` }, mobile: { ...b.mobile, minHeight: b.mobile?.minHeight || "0px" } };
+          return { ...b, mobile: { ...b.mobile, minHeight: `${bottom}px` } };
+        });
+      }
+      return next;
+    });
+    if (!parentBlock && device === "desktop") {
+      setPageSettings((prev) => ({ ...prev, freeformHeight: Math.max(prev.freeformHeight || 0, bottom) }));
+    }
+    setSelectedId(id);
+  };
+
+  // Re-bound every render on purpose: the handlers need the current tree.
+  useEffect(() => {
+    if (!freeform) return;
+    const onMove = (e) => {
+      const drag = freeDragRef.current;
+      if (!drag) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) < 5) return;
+        drag.moved = true;
+        // A full-width block has nowhere to go sideways; shrink it first and keep
+        // it under the pointer.
+        const block = findBlockById(pageBlocks, drag.id);
+        const current = resolveValue(block, "boxWidth", device);
+        if (!current || current === "100%") {
+          drag.width = FREEFORM_HUG_TYPES.has(block?.type) ? "fit-content" : "50%";
+          drag.el.style.width = drag.width;
+          drag.el.style.maxWidth = "100%";
+          drag.el.style.marginLeft = "0px";
+          drag.el.style.marginRight = "auto";
+          const rect = drag.el.getBoundingClientRect();
+          drag.shiftX = drag.startX - (rect.left + rect.width / 2);
+        }
+        drag.el.style.zIndex = "50";
+        drag.el.style.cursor = "grabbing";
+      }
+      drag.el.style.translate = `${drag.shiftX + dx}px ${dy}px`;
+    };
+    const onUp = (e) => {
+      const drag = freeDragRef.current;
+      freeDragRef.current = null;
+      if (!drag) return;
+      if (drag.moved) {
+        dropFreeBlock(drag, e);
+        // The browser follows with a click on whatever is underneath, which would
+        // clear the selection.
+        const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+        window.addEventListener("click", swallow, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+      }
+      ["width", "maxWidth", "marginLeft", "marginRight", "zIndex", "translate"].forEach((k) => { drag.el.style[k] = ""; });
+      drag.el.style.cursor = "grab";
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  });
+
   const resetBlockSize = () => {
     if (!selectedId) return;
+    const dropPlacement = (layer) => {
+      if (!layer) return layer;
+      const { positionMode, posX, posY, boxWidth, ...rest } = layer;
+      return rest;
+    };
     setPageBlocks((prev) =>
       updateBlockById(prev, selectedId, (b) => ({
         ...b,
+        ...(b.tablet ? { tablet: dropPlacement(b.tablet) } : {}),
+        ...(b.mobile ? { mobile: dropPlacement(b.mobile) } : {}),
         boxWidth: "100%",
         boxHeight: "auto",
         maxWidth: "",
@@ -839,7 +960,8 @@ export default function PageBuilder() {
         ]
           .filter(Boolean)
           .join(" "),
-        draggable: true,
+        draggable: !freeform,
+        ...(freeform ? { onMouseDown: startFreeDrag(block), style: { cursor: "grab" } } : {}),
         onDragStart: onBlockDragStart(block),
         onDragEnd: () => {
           dragPayloadRef.current = null;
@@ -1167,6 +1289,18 @@ export default function PageBuilder() {
             <span style={{ fontSize: 13 }}>{focusMode ? "⤡" : "⤢"}</span> {focusMode ? "Exit focus" : "Focus"}
           </button>
 
+          {!codedPageId && (
+            <button
+              type="button"
+              onClick={() => setFreeform((v) => !v)}
+              aria-pressed={freeform}
+              className={`pb-btn ${freeform ? "pb-btn-on" : "pb-btn-quiet"}`}
+              title="Freeform: drag any block to an exact spot. Use Reset size on a block to put it back in line."
+            >
+              <span style={{ fontSize: 13 }}>✥</span> Freeform
+            </button>
+          )}
+
           {codedPageId && (
             <button onClick={resetCodedLayout} className="pb-btn pb-btn-quiet" title="Restore the section order defined in code">
               ↺ Reset to code
@@ -1406,7 +1540,7 @@ export default function PageBuilder() {
                   </div>
                 )}
 
-                <div style={{ position: "relative", minHeight: 320, paddingBottom: 80 }}>
+                <div style={{ position: "relative", minHeight: Math.max(320, device === "desktop" ? Number(pageSettings.freeformHeight) || 0 : 0), paddingBottom: 80 }}>
                   {pageBlocks.map((block, i) => (
                     <BlockView key={block.id} block={block} device={device} ctx={editorCtx} index={i} />
                   ))}
@@ -1608,9 +1742,11 @@ export default function PageBuilder() {
                 </div>
               )}
               <div className="pb-preview-main" style={{ maxWidth: pageSettings.contentMaxWidth || "1200px" }}>
+                <div style={{ position: "relative", minHeight: device === "desktop" ? Number(pageSettings.freeformHeight) || 0 : 0 }}>
                 {pageBlocks.map((block, i) => (
                   <BlockView key={block.id} block={block} device={device} ctx={previewCtx} index={i} />
                 ))}
+                </div>
               </div>
             </div>
             )}

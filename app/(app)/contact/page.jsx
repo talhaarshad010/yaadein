@@ -117,6 +117,10 @@ export default function ContactPage() {
   };
 
   // ---- Section registry (see lib/pageBuilder/sectionLayout) ------------
+  // Once the admin has saved a phone field it is authoritative: clearing it hides
+  // the row. There is no made-up number to fall back on.
+  const contactPhone = String(contactCms?.phone1 ?? contactCms?.phone ?? "").trim();
+
   const contactSectionNodes = {
       hero: (
         <>
@@ -552,10 +556,12 @@ export default function ContactPage() {
                 <span className="info-label">Email Support</span>
                 <span className="info-val">{contactCms?.email || "support@yaadein.com"}</span>
               </div>
-              <div className="info-item">
-                <span className="info-label">Call Us</span>
-                <span className="info-val">{contactCms?.phone1 || contactCms?.phone || "+92 300 9876543"}</span>
-              </div>
+              {contactPhone && (
+                <div className="info-item">
+                  <span className="info-label">Call Us</span>
+                  <span className="info-val">{contactPhone}</span>
+                </div>
+              )}
               <div className="info-item">
                 <span className="info-label">Address</span>
                 <span className="info-val">{contactCms?.addressLine1 ? `${contactCms.addressLine1}${contactCms.addressLine2 ? `, ${contactCms.addressLine2}` : ""}` : (contactCms?.address || "Block H3, Johar Town, Lahore, Pakistan")}</span>

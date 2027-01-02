@@ -6,6 +6,7 @@ import html2canvas from "html2canvas";
 import { db } from "../../lib/firebase";
 import { ref, onValue } from "firebase/database";
 import FrameLoader from "../components/FrameLoader";
+import { useNavigationContent } from "../../lib/cms";
 
 // Local Storage Helper Methods
 const getCart = () => {
@@ -59,6 +60,7 @@ const resizeImage = (base64Str, maxW = 200, maxH = 200) => {
 };
 
 function FrameCustomizer() {
+  const { data: navigation } = useNavigationContent();
   const [frames, setFrames] = useState([]);
   const [selectedFrame, setSelectedFrame] = useState(null);
 
@@ -1322,7 +1324,7 @@ function FrameCustomizer() {
       {/* HEADER / NAVBAR */}
       <header className="header">
         <a href="/" className="header-brand">
-          <img src="/images/logo-white.png" alt="Yaadein Logo" className="header-logo-img" />
+          <img src={navigation?.headerLogoUrl || "/images/logo-white.png"} alt="Yaadein Logo" className="header-logo-img" />
         </a>
         <div className="header-actions">
           <button

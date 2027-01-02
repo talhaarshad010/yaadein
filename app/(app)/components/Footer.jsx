@@ -6,7 +6,7 @@ export default function Footer() {
   const { data: navigation } = useNavigationContent();
 
   const tagline = navigation?.tagline || navigation?.footerBrand?.tagline || "Masterpiece picture framing handcrafted for your unique memories. Designed digitally by you, hand-finished by master craftspeople in Pakistan.";
-  const logoSrc = navigation?.footerBrand?.footerLogo?.url || "/images/logo-white-orig.png";
+  const logoSrc = navigation?.footerLogoUrl || navigation?.footerBrand?.footerLogo?.url || "/images/logo-white-orig.png";
   const workingHours = navigation?.studioHours || navigation?.studioInfo?.workingHours || "Mon - Fri: 9:00 AM - 6:00 PM";
   const supportEmail = navigation?.supportEmail || navigation?.studioInfo?.supportEmail || "team@yaadein.com";
   const locationText = navigation?.location || navigation?.studioInfo?.locationText || "Designed in Pakistan";

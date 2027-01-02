@@ -443,10 +443,12 @@ export default function CustomerQueriesPage() {
                   `*Yaadein — Custom Size Quote* ✨\n\n` +
                   `Reference: *${q.reference || q.docId}*\n` +
                   `Service: *${q.service?.title || ""}*\n` +
-                  `Size: *${formatDims(q.dimensions)}*\n` +
+                  (q.dimensions ? `Size: *${formatDims(q.dimensions)}*\n` : "") +
                   (q.frame?.name ? `Frame: *${q.frame.name}*\n` : "") +
                   `\nHello ${q.customer?.name || ""}, thank you for your enquiry. ` +
-                  `We have checked availability for your dimensions and would like to share your quote.`;
+                  (q.dimensions
+                    ? `We have checked availability for your dimensions and would like to share your quote.`
+                    : `We have received your photo and would like to discuss your request.`);
 
                 return (
                   <div key={q.docId} className="order-card">
@@ -600,9 +602,9 @@ export default function CustomerQueriesPage() {
                         <p style={{ fontSize: "13px" }}>
                           <strong style={{ color: "var(--accent)" }}>{q.service?.title || "—"}</strong>
                         </p>
-                        <p style={{ fontSize: "13px", marginTop: "4px" }}>
+                        {q.dimensions && (<p style={{ fontSize: "13px", marginTop: "4px" }}>
                           Size: <strong>{formatDims(q.dimensions)}</strong>
-                        </p>
+                        </p>)}
                         {q.frame?.name && (
                           <p style={{ fontSize: "13px", color: "var(--text2)" }}>Frame: {q.frame.name}</p>
                         )}

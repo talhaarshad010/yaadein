@@ -8,6 +8,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
 import FrameLoader from "../../components/FrameLoader";
+import { framePhotoLayout } from "@/lib/framePhoto";
+import { SectionLayoutRenderer } from "@/lib/pageBuilder/sectionLayout";
 import { normalizeFrameSizes, normalizeBottomCarousel } from "@/lib/catalogCategories";
 
 // Persistent Cart LocalStorage Helpers
@@ -311,7 +313,10 @@ function ProductDetailContent({ params }) {
   // Update selected frame based on route param
   useEffect(() => {
     if (frames.length > 0 && id) {
-      const matched = frames.find((f) => matchFrame(f, id));
+      // The page builder previews the product layout on a stand-in product.
+      const matched = id === "preview"
+        ? frames.find((f) => !isBoardGame(f) && (f.videoUrl || f.videos)) || frames.find((f) => !isBoardGame(f))
+        : frames.find((f) => matchFrame(f, id));
       if (matched) {
         setSelectedFrame(matched);
         const queryOrientation = searchParams?.get("orientation");
@@ -473,6 +478,7 @@ function ProductDetailContent({ params }) {
   };
 
   const paddings = getPaddings();
+  const photo = framePhotoLayout(selectedFrame, { isGame, isLandscape: orientation === "landscape", insetGames: false });
   const aspectRatio = "2 / 3"; // Always keep native portrait aspect ratio to avoid stretching the texture
 
   // Calculate dynamic inner container aspect ratio for rotated landscape frames
@@ -869,9 +875,10 @@ function ProductDetailContent({ params }) {
 
         .exquisite-inner-photo {
           position: absolute;
-          inset: 0;
-          width: 100%;
-          height: 100%;
+          top: ${photo.box.top};
+          right: ${photo.box.right};
+          bottom: ${photo.box.bottom};
+          left: ${photo.box.left};
           background: #111;
           overflow: hidden;
           box-shadow: inset 0 0 12px rgba(0,0,0,0.9);
@@ -896,7 +903,8 @@ function ProductDetailContent({ params }) {
         .exquisite-inner-photo img {
           width: 100% !important;
           height: 100% !important;
-          object-fit: ${isGame ? 'fill' : 'cover'} !important;
+          object-fit: ${photo.objectFit} !important;
+          ${photo.scale ? `transform: ${photo.scale.trim()};` : ""}
           display: block;
           transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1), filter 0.35s ease;
           transform-origin: center center;
@@ -905,9 +913,10 @@ function ProductDetailContent({ params }) {
           position: absolute;
           top: 50%;
           left: 50%;
-          width: 152% !important;
-          height: 152% !important;
-          transform: translate(-50%, -50%) rotate(-90deg) !important;
+          width: ${photo.width} !important;
+          height: ${photo.height} !important;
+          max-width: none !important;
+          transform: translate(-50%, -50%) rotate(-90deg)${photo.scale} !important;
         }
 
         .exquisite-inner-photo img.light-active {
@@ -2499,6 +2508,10 @@ function ProductDetailContent({ params }) {
 
       <Navbar onCartOpen={() => setCartOpen(true)} />
 
+      {/* Each band can be reordered, hidden or joined by other blocks from
+          Page Builder → Coded Pages → Product Pages. */}
+      <SectionLayoutRenderer pageId="product" ctx={{ isEditor: false, lightOn, setLightOn }} nodes={{
+      stage: (
       <section className="product-detail-section">
         {/* Dynamic liquid backdrop elements */}
         <div className="catalog-glass-bg">
@@ -3071,9 +3084,10 @@ function ProductDetailContent({ params }) {
           </div>
         </div>
       </section>
+      ),
 
-      {/* LUXURY THEATRICAL VIDEO SHOWCASE — single video plays full-width, two become a carousel */}
-      {productVideos.length > 0 && (
+      // LUXURY THEATRICAL VIDEO SHOWCASE — single video plays full-width, two become a carousel
+      video: productVideos.length > 0 ? (
         <section className="service-cinema-section" style={{
           position: "relative",
           width: "100%",
@@ -3220,9 +3234,10 @@ function ProductDetailContent({ params }) {
             </div>
           )}
         </section>
-      )}
+      ) : null,
 
-      {/* Wall Gallery Slider Section */}
+      // Wall Gallery Slider Section
+      gallery: (
       <section className="wall-gallery-slider-section">
 
         <ul className="wall-slider-track">
@@ -3251,6 +3266,8 @@ function ProductDetailContent({ params }) {
           </nav>
         )}
       </section>
+      ),
+      }} />
 
       <Footer />
 

@@ -2,14 +2,19 @@
 
 import { useState, useEffect } from "react";
 import { db } from "../../../../lib/firebase";
-import { ref, onValue, set } from "firebase/database";
+import { ref, onValue, update } from "firebase/database";
 import FrameLoader from "../../../components/FrameLoader";
+import CheckoutSettings from "./CheckoutSettings";
+import { PAYMENT_METHODS, resolveUpsell } from "@/lib/checkoutSettings";
 
 export default function SettingsPage() {
   const [deliveryCharges, setDeliveryCharges] = useState(250);
   const [googleReviewUrl, setGoogleReviewUrl] = useState("https://g.page/r/yaadein-art-studio/review");
   const [ntfyTopic, setNtfyTopic] = useState("yaadein-orders");
   const [ntfyServerUrl, setNtfyServerUrl] = useState("https://ntfy.sh");
+  const [freeDeliveryAbove, setFreeDeliveryAbove] = useState(0);
+  const [payments, setPayments] = useState({});
+  const [upsell, setUpsell] = useState(() => resolveUpsell(null));
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
@@ -34,6 +39,9 @@ export default function SettingsPage() {
         if (data.ntfyServerUrl) {
           setNtfyServerUrl(data.ntfyServerUrl);
         }
+        setFreeDeliveryAbove(data.freeDeliveryAbove || 0);
+        setPayments(data.paymentMethods || {});
+        setUpsell(resolveUpsell(data.upsell));
       }
       setLoading(false);
     });
@@ -45,11 +53,15 @@ export default function SettingsPage() {
     setIsSaving(true);
     setSaveStatus(null);
     try {
-      await set(ref(db, "settings"), {
+      // update(), not set(): leaves any other key under settings/ alone.
+      await update(ref(db, "settings"), {
         deliveryCharges: parseInt(deliveryCharges) || 0,
         googleReviewUrl: googleReviewUrl.trim() || "https://g.page/r/yaadein-art-studio/review",
         ntfyTopic: ntfyTopic.trim() || "yaadein-orders",
         ntfyServerUrl: ntfyServerUrl.trim() || "https://ntfy.sh",
+        freeDeliveryAbove: Math.max(0, parseInt(freeDeliveryAbove, 10) || 0),
+        paymentMethods: Object.fromEntries(PAYMENT_METHODS.map((m) => [m.id, payments[m.id] !== false])),
+        upsell: resolveUpsell(upsell),
       });
       setSaveStatus({ error: false, message: "Settings saved successfully!" });
     } catch (err) {
@@ -133,7 +145,7 @@ export default function SettingsPage() {
       <div className="content-header">
         <div>
           <h2>Portal Settings</h2>
-          <p className="content-header-sub">Configure system constants, delivery rates, and ntfy push notification preferences</p>
+          <p className="content-header-sub">Delivery, checkout, upsell items and push notifications</p>
         </div>
       </div>
 
@@ -183,6 +195,15 @@ export default function SettingsPage() {
               </p>
             </div>
           </div>
+
+          <CheckoutSettings
+            freeDeliveryAbove={freeDeliveryAbove}
+            setFreeDeliveryAbove={setFreeDeliveryAbove}
+            payments={payments}
+            setPayments={setPayments}
+            upsell={upsell}
+            setUpsell={setUpsell}
+          />
 
           <div className="settings-card card" style={{ marginTop: "20px" }}>
             <h3 style={{ marginBottom: "16px", fontFamily: "'DM Serif Display', serif", fontSize: "18px", display: "flex", alignItems: "center", gap: "8px" }}>

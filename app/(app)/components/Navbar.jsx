@@ -400,6 +400,7 @@ const getCart = () => {
 export default function Navbar({ onCartOpen, onSearchChange, initialSearchValue = "" }) {
   const { data: navigation } = useNavigationContent();
   const navLinks = resolveHeaderLinks(navigation);
+  const logoHeight = Math.min(52, Math.max(24, Number(navigation?.headerLogoHeight) || 38));
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openDropdownId, setOpenDropdownId] = useState(null);
@@ -587,7 +588,7 @@ export default function Navbar({ onCartOpen, onSearchChange, initialSearchValue 
           transform: scale(1.03);
         }
         .nav-logo-img {
-          height: 38px;
+          height: ${logoHeight}px;
           width: auto;
           display: block;
         }
@@ -951,7 +952,7 @@ export default function Navbar({ onCartOpen, onSearchChange, initialSearchValue 
             padding: 20px 24px;
           }
           .nav-logo-img {
-            height: 32px;
+            height: ${Math.round(logoHeight * 0.84)}px;
           }
           .nav-links-center {
             gap: 18px;
@@ -986,7 +987,7 @@ export default function Navbar({ onCartOpen, onSearchChange, initialSearchValue 
             padding: 16px 20px;
           }
           .nav-logo-img {
-            height: 28px;
+            height: ${Math.round(logoHeight * 0.74)}px;
           }
         }
       ` }} />
@@ -994,7 +995,7 @@ export default function Navbar({ onCartOpen, onSearchChange, initialSearchValue 
       <nav ref={navRef} className={`global-navbar ${isHome && !scrolled ? "transparent" : ""}`}>
         {/* Actual nav content start */}
         <a href="/" className="nav-brand">
-          <img src="/images/logo-white.png" alt="Yaadein Logo" className="nav-logo-img" />
+          <img src={navigation?.headerLogoUrl || "/images/logo-white.png"} alt="Yaadein Logo" className="nav-logo-img" />
         </a>
 
         <div className="nav-links-center">

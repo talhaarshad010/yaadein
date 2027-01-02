@@ -46,6 +46,15 @@ export const SECTION_PAGES = {
       { id: "content", label: "Exhibition Grid", hint: "The filterable product grid and its controls." },
     ],
   },
+  product: {
+    label: "Product Pages",
+    route: "/product/preview",
+    sections: [
+      { id: "stage", label: "Product & Options", hint: "The framed preview with size, orientation and the cart buttons." },
+      { id: "video", label: "Product Videos", hint: "Shown only on products that have a video." },
+      { id: "gallery", label: "Room Gallery", hint: "The full-width room slider." },
+    ],
+  },
   services: {
     label: "Services",
     route: "/services",

@@ -3773,9 +3773,10 @@ import Footer from "./components/Footer";
 import CardDescription from "./components/CardDescription";
 import ReviewsSection from "./components/ReviewsSection";
 import SectionButtons, { normalizeButtons } from "./components/SectionButtons";
-import { useHomePageContent } from "../lib/cms";
+import { useHomePageContent, useNavigationContent } from "../lib/cms";
 import { SectionLayoutRenderer } from "@/lib/pageBuilder/sectionLayout";
 import FrameLoader from "./components/FrameLoader";
+import { framePhotoLayout } from "@/lib/framePhoto";
 
 // Persistent Cart LocalStorage Helpers
 const getCart = () => {
@@ -3929,6 +3930,7 @@ function ReelVideoCard({ reel }) {
 
 export default function HomePage() {
   const { data: homeCms } = useHomePageContent();
+  const { data: navigation } = useNavigationContent();
   const heroVideoRef = useRef(null);
   const heroAudioRef = useRef(null);
 
@@ -4240,15 +4242,7 @@ export default function HomePage() {
   const isFeatured = (p) => !!(p && p.featured);
 
   const renderProductCard = (p) => {
-    // Every frame records the inset of its mat opening as a percentage of the
-    // frame image. Fall back to the studio's standard profile when unset.
-    const framePadNum = (v, fallback) => (v !== undefined && v !== null && Number(v) > 0 ? Number(v) : fallback);
-    const framePad = {
-      top: framePadNum(p.paddingTop, 4.5),
-      left: framePadNum(p.paddingLeft, 6.8),
-      bottom: framePadNum(p.paddingBottom, 4.5),
-      right: framePadNum(p.paddingRight, 6.8),
-    };
+    const photo = framePhotoLayout(p, { isGame, isLandscape: isLandscape });
 
     const isLandscape = p.orientation === "landscape";
     const isGame = isBoardGame(p);
@@ -4325,18 +4319,9 @@ export default function HomePage() {
                 className="card-frame-inner"
                 style={{
                   position: "absolute",
-                  // Photos are meant to run under the moulding — the frame overlay is a
-                  // transparent-window image laid on top, so the crop is the mount. Board
-                  // games are the exception: the whole board has to stay visible, so those
-                  // sit inside the frame's mat opening instead.
-                  ...(isGame
-                    ? {
-                        top: `${framePad.top}%`,
-                        left: `${framePad.left}%`,
-                        bottom: `${framePad.bottom}%`,
-                        right: `${framePad.right}%`,
-                      }
-                    : { inset: 0 }),
+                  // Photos run under the moulding by default; board games, and frames with
+                  // "keep inside the margins" on, sit in the frame's opening instead.
+                  ...photo.box,
                   zIndex: 2,
                   background: "#2D2822",
                   boxShadow: "inset 0 0 10px rgba(0,0,0,0.8)",
@@ -4347,13 +4332,13 @@ export default function HomePage() {
                   src={p.thumbnailUrl || getProductPreviewImage(p)}
                   alt={p.name || "Frame Art Preview"}
                   style={{
-                    width: isLandscape ? "152%" : "100%",
-                    height: isLandscape ? "152%" : "100%",
-                    objectFit: isGame ? "fill" : "cover",
+                    width: photo.width,
+                    height: photo.height,
+                    objectFit: photo.objectFit,
                     position: "absolute",
                     top: "50%",
                     left: "50%",
-                    transform: isLandscape ? "translate(-50%, -50%) rotate(-90deg)" : "translate(-50%, -50%)",
+                    transform: (isLandscape ? "translate(-50%, -50%) rotate(-90deg)" : "translate(-50%, -50%)") + photo.scale,
                     objectPosition: isLandscape ? "center 15%" : "center center"
                   }}
                 />
@@ -8157,7 +8142,7 @@ export default function HomePage() {
           <div className="promo-modal">
             <button className="promo-close" onClick={handleClosePromo}>&times;</button>
             <div className="promo-content">
-              <img src="/images/logo-white.png" alt="Yaadein Logo" className="newsletter-logo-img" style={{ height: "42px", width: "auto", margin: "0 auto 20px", display: "block" }} />
+              <img src={navigation?.headerLogoUrl || "/images/logo-white.png"} alt="Yaadein Logo" className="newsletter-logo-img" style={{ height: "42px", width: "auto", margin: "0 auto 20px", display: "block" }} />
               {!promoSubmitted ? (
                 <>
                   <h3>Join the Yaadein Circle</h3>

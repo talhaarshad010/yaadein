@@ -2159,40 +2159,11 @@ import { db } from "../../lib/firebase";
 import { ref, push, set, onValue } from "firebase/database";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
+import { resolveUpsell, resolvePaymentMethods } from "@/lib/checkoutSettings";
 
 const CLOUDINARY_CLOUD = "hpikhwjw";
 const CLOUDINARY_PRESET = "ml_default";
 
-const UPSELL_SERVICES = [
-  {
-    id: "editing",
-    name: "Photo Editing",
-    price: 499,
-    image: "/images/fine_art_printing.png",
-    desc: "Professional color grading, blemish removal, and brightness adjustment."
-  },
-  {
-    id: "restoration",
-    name: "Old Photo Restoration",
-    price: 1499,
-    image: "/images/photo_restoration.png",
-    desc: "Repair cracks, restore faded colors, and upscale resolutions."
-  },
-  {
-    id: "boardgames",
-    name: "Board Games",
-    price: 2499,
-    image: "/images/ludo.png",
-    desc: "Custom framing setup suited for game prints, puzzle setups, or cards."
-  },
-  {
-    id: "nikkah",
-    name: "Nikkah Naama",
-    price: 3999,
-    image: "/images/heritage_conservation.png",
-    desc: "Premium frame treatment with elegant marriage certificate matting style."
-  }
-];
 
 // Persistent Cart LocalStorage Helpers
 const getCart = () => {
@@ -2242,19 +2213,31 @@ export default function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState("EasyPaisa");
   const [paymentReceipt, setPaymentReceipt] = useState(null);
   const [deliveryCharges, setDeliveryCharges] = useState(250);
+  const [freeDeliveryAbove, setFreeDeliveryAbove] = useState(0);
+  const [paymentMethods, setPaymentMethods] = useState(() => resolvePaymentMethods(null));
+  const [upsell, setUpsell] = useState(null); // null until the saved config arrives
   const [cartOpen, setCartOpen] = useState(false);
   const [lightOn, setLightOn] = useState(true);
 
   useEffect(() => {
-    const settingsRef = ref(db, "settings/deliveryCharges");
-    const unsub = onValue(settingsRef, (snapshot) => {
-      const val = snapshot.val();
-      if (val !== null) {
-        setDeliveryCharges(parseInt(val) ?? 250);
-      }
-    });
+    const unsub = onValue(
+      ref(db, "settings"),
+      (snapshot) => {
+        const val = snapshot.val() || {};
+        const delivery = parseInt(val.deliveryCharges, 10);
+        setDeliveryCharges(Number.isFinite(delivery) ? delivery : 250);
+        setFreeDeliveryAbove(Math.max(0, parseInt(val.freeDeliveryAbove, 10) || 0));
+        setUpsell(resolveUpsell(val.upsell));
+        const methods = resolvePaymentMethods(val.paymentMethods);
+        setPaymentMethods(methods);
+        setPaymentMethod((cur) => (methods.some((m) => m.id === cur) ? cur : methods[0].id));
+      },
+      () => setUpsell(resolveUpsell(null))
+    );
     return () => unsub();
   }, []);
+
+  const upsellItems = (upsell?.items || []).filter((i) => i.name.trim());
 
   const toggleService = (service) => {
     if (selectedServices.some(s => s.id === service.id)) {
@@ -2289,6 +2272,12 @@ export default function CheckoutPage() {
       return item;
     });
     setCartItems(normalizedCart);
+
+    // Anything typed into an "Additional Notes" page-builder block.
+    try {
+      const saved = localStorage.getItem("fs_order_notes");
+      if (saved) setFormData((prev) => (prev.notes ? prev : { ...prev, notes: saved }));
+    } catch {}
   }, []);
 
   const handleChange = (e) => {
@@ -2325,7 +2314,8 @@ export default function CheckoutPage() {
   const framesSubtotal = getCartSubtotal();
   const servicesTotal = selectedServices.reduce((sum, s) => sum + s.price, 0);
   const subtotal = framesSubtotal + servicesTotal;
-  const shipping = framesSubtotal > 0 ? deliveryCharges : 0;
+  const freeDelivery = freeDeliveryAbove > 0 && subtotal >= freeDeliveryAbove;
+  const shipping = framesSubtotal > 0 && !freeDelivery ? deliveryCharges : 0;
   const total = subtotal + shipping;
 
   const handleSubmit = async (e) => {
@@ -2449,6 +2439,7 @@ export default function CheckoutPage() {
 
       setOrderId(randomId);
       setOrderSuccess(true);
+      try { localStorage.removeItem("fs_order_notes"); } catch {}
 
       // Automated WhatsApp order confirmation message redirect (sends to Studio WhatsApp +923007001977)
       try {
@@ -4573,30 +4564,17 @@ export default function CheckoutPage() {
                   </p>
 
                   <div className="payment-tabs">
-                    <button
-                      type="button"
-                      className={`payment-tab-btn ${paymentMethod === 'EasyPaisa' ? 'active' : ''}`}
-                      onClick={() => setPaymentMethod('EasyPaisa')}
-                    >
-                      <span className="payment-tab-icon">📱</span>
-                      EasyPaisa
-                    </button>
-                    <button
-                      type="button"
-                      className={`payment-tab-btn ${paymentMethod === 'JazzCash' ? 'active' : ''}`}
-                      onClick={() => setPaymentMethod('JazzCash')}
-                    >
-                      <span className="payment-tab-icon">💸</span>
-                      JazzCash
-                    </button>
-                    <button
-                      type="button"
-                      className={`payment-tab-btn ${paymentMethod === 'Bank Transfer' ? 'active' : ''}`}
-                      onClick={() => setPaymentMethod('Bank Transfer')}
-                    >
-                      <span className="payment-tab-icon">🏦</span>
-                      Bank Transfer
-                    </button>
+                    {paymentMethods.map((method) => (
+                      <button
+                        key={method.id}
+                        type="button"
+                        className={`payment-tab-btn ${paymentMethod === method.id ? 'active' : ''}`}
+                        onClick={() => setPaymentMethod(method.id)}
+                      >
+                        <span className="payment-tab-icon">{method.icon}</span>
+                        {method.id}
+                      </button>
+                    ))}
                   </div>
 
                   <div className="payment-method-details-box">
@@ -4734,6 +4712,9 @@ export default function CheckoutPage() {
                             <div className="summary-details">
                               <h4 className="summary-name">{item.frameName}</h4>
                               <span className="summary-meta">{item.rotation !== 0 ? `Rotated ${item.rotation}°` : "Portrait"}</span>
+                              {item.notes && (
+                                <p style={{ fontSize: "11px", color: "var(--text2)", margin: "4px 0 0", lineHeight: 1.45, overflowWrap: "anywhere" }}>📝 {item.notes}</p>
+                              )}
                               <div className="summary-price-row">
                                 <div className="summary-qty-counter">
                                   <button
@@ -4768,7 +4749,7 @@ export default function CheckoutPage() {
                         {selectedServices.map((service, idx) => (
                           <div key={`service-${idx}`} className="summary-item" style={{ borderStyle: "dashed", borderColor: "rgba(181, 139, 92, 0.3)" }}>
                             <div className="summary-thumb">
-                              <img src={service.image} alt={service.name} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "var(--radius)" }} />
+                              {service.image && <img src={service.image} alt={service.name} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "var(--radius)" }} />}
                             </div>
                             <div className="summary-details">
                               <h4 className="summary-name">{service.name}</h4>
@@ -4809,13 +4790,14 @@ export default function CheckoutPage() {
                 </div>
 
                 {/* ── SECTION 3: ADDITIONAL SERVICES UPSELL (Enhance Your Memories) ── */}
+                {upsell && upsell.enabled && upsellItems.length > 0 && (
                 <div className="checkout-card">
-                  <h3 className="card-title">3. Enhance Your Memories</h3>
+                  <h3 className="card-title">3. {upsell.title}</h3>
                   <p style={{ color: "var(--text2)", fontSize: "13px", marginBottom: "18px", lineHeight: "1.5", textAlign: "left" }}>
-                    Select professional studio services to complement your premium handcrafted frames.
+                    {upsell.subtitle}
                   </p>
                   <div className="services-upsell-grid">
-                    {UPSELL_SERVICES.map((service) => {
+                    {upsellItems.map((service) => {
                       const isSelected = selectedServices.some(s => s.id === service.id);
                       return (
                         <div
@@ -4824,7 +4806,7 @@ export default function CheckoutPage() {
                           onClick={() => toggleService(service)}
                         >
                           <div className="upsell-header-image">
-                            <img src={service.image} alt={service.name} />
+                            {service.image && <img src={service.image} alt={service.name} />}
                           </div>
                           <div className="upsell-details">
                             <div className="upsell-meta-row">
@@ -4844,6 +4826,7 @@ export default function CheckoutPage() {
                     })}
                   </div>
                 </div>
+                )}
               </div>
 
             </div>

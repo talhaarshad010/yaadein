@@ -44,6 +44,7 @@ export const INITIAL_DEFAULT_SERVICES = [
     enableSelectSize: true,
     sizeOptions: [],
     enableMultipleImages: true,
+    enableNotes: false,
     enableNavigationButton: true,
     features: [
       "Custom engraved Instagram Reel UI (Username, verified badge & audio)",
@@ -75,6 +76,7 @@ export const INITIAL_DEFAULT_SERVICES = [
     enableChooseFrame: true,
     enableSelectSize: true,
     enableMultipleImages: true,
+    enableNotes: false,
     enableNavigationButton: true,
     features: [
       "Custom-fit double mounting with elegant gold borders",
@@ -106,6 +108,7 @@ export const INITIAL_DEFAULT_SERVICES = [
     enableChooseFrame: true,
     enableSelectSize: true,
     enableMultipleImages: true,
+    enableNotes: false,
     enableNavigationButton: true,
     features: [
       "Scratch, crease, and tear removal",
@@ -137,6 +140,7 @@ export const INITIAL_DEFAULT_SERVICES = [
     enableChooseFrame: false,
     enableSelectSize: true,
     enableMultipleImages: true,
+    enableNotes: false,
     enableNavigationButton: true,
     features: [
       "Professional beauty retouching and skin correction",
@@ -269,6 +273,7 @@ export default function AdminServicesPage() {
     enableSelectSize: true,
     sizeOptions: [],
     enableMultipleImages: true,
+    enableNotes: false,
     enableNavigationButton: true,
     features: [],
     ctaText: "Explore Details",
@@ -608,6 +613,7 @@ export default function AdminServicesPage() {
       enableSelectSize: true,
       sizeOptions: seedSizeOptions(""),
       enableMultipleImages: true,
+      enableNotes: false,
       enableNavigationButton: true,
       features: [],
       ctaText: "Explore Details",
@@ -670,6 +676,7 @@ export default function AdminServicesPage() {
         ? item.sizeOptions
         : seedSizeOptions(item.priceInfo),
       enableMultipleImages: item.enableMultipleImages !== undefined ? !!item.enableMultipleImages : true,
+      enableNotes: !!item.enableNotes,
       enableNavigationButton: item.enableNavigationButton !== undefined ? !!item.enableNavigationButton : true,
       features: Array.isArray(item.features) ? item.features : [],
       ctaText: item.ctaText || "Explore Details",
@@ -1054,6 +1061,15 @@ export default function AdminServicesPage() {
                       onChange={(e) => setServiceForm({ ...serviceForm, enableMultipleImages: e.target.checked })}
                     />
                     <span><strong>Multiple Photos & Gallery</strong></span>
+                  </label>
+
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#fff", cursor: "pointer", background: "rgba(255,255,255,0.03)", padding: "8px 10px", borderRadius: 6, border: "1px solid rgba(255,255,255,0.06)" }}>
+                    <input
+                      type="checkbox"
+                      checked={!!serviceForm.enableNotes}
+                      onChange={(e) => setServiceForm({ ...serviceForm, enableNotes: e.target.checked })}
+                    />
+                    <span><strong>Additional Notes</strong> Box</span>
                   </label>
 
                   <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#fff", cursor: "pointer", background: "rgba(255,255,255,0.03)", padding: "8px 10px", borderRadius: 6, border: "1px solid rgba(255,255,255,0.06)", gridColumn: "1 / -1" }}>
